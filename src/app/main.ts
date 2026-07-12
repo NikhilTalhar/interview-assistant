@@ -1,26 +1,34 @@
-const { app, BrowserWindow, ipcMain, screen, globalShortcut, session, systemPreferences } = require('electron');
-const path = require('path');
-const fs   = require('fs');
-const os   = require('os');
+import { app, BrowserWindow, ipcMain, screen, globalShortcut, session, systemPreferences } from 'electron';
+import * as path from 'path';
+import * as fs from 'fs';
+import * as os from 'os';
 
-let overlayWin = null;
+let overlayWin: BrowserWindow | null = null;
 
-async function requestMicPermission() {
+async function requestMicPermission(): Promise<void> {
   if (process.platform === 'darwin') {
     const status = systemPreferences.getMediaAccessStatus('microphone');
-    if (status !== 'granted') await systemPreferences.askForMediaAccess('microphone');
+    if (status !== 'granted') {
+      await systemPreferences.askForMediaAccess('microphone');
+    }
   }
 }
 
-function createOverlay() {
+function createOverlay(): void {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
 
   overlayWin = new BrowserWindow({
-    width: 380, height: 600,
-    x: width - 400, y: 60,
-    frame: false, transparent: true,
-    alwaysOnTop: true, skipTaskbar: false,
-    resizable: true, hasShadow: false, focusable: true,
+    width: 380,
+    height: 600,
+    x: width - 400,
+    y: 60,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+    resizable: true,
+    hasShadow: false,
+    focusable: true,
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
@@ -46,32 +54,35 @@ function createOverlay() {
   overlayWin.loadFile('overlay.html');
 
   globalShortcut.register('CommandOrControl+Shift+Space', () => {
-    overlayWin.isVisible() ? overlayWin.hide() : (overlayWin.show(), overlayWin.focus());
+    if (overlayWin) {
+      overlayWin.isVisible() ? overlayWin.hide() : (overlayWin.show(), overlayWin.focus());
+    }
   });
 
   let minimized = false;
   globalShortcut.register('CommandOrControl+Shift+M', () => {
-    minimized = !minimized;
-    overlayWin.setSize(380, minimized ? 48 : 600);
+    if (overlayWin) {
+      minimized = !minimized;
+      overlayWin.setSize(380, minimized ? 48 : 600);
+    }
   });
 }
 
 // ── Save audio blob sent from renderer ──
-ipcMain.handle('save-audio', async (_event, { arrayBuffer }) => {
+ipcMain.handle('save-audio', async (_event, { arrayBuffer }: { arrayBuffer: ArrayBuffer }) => {
   try {
     const buf     = Buffer.from(arrayBuffer);
     const tmpFile = path.join(os.tmpdir(), 'interview_audio_' + Date.now() + '.webm');
     fs.writeFileSync(tmpFile, buf);
     return { ok: true, filePath: tmpFile };
-  } catch(e) {
+  } catch(e: any) {
     return { ok: false, error: e.message };
   }
 });
 
 // ── Transcribe via Groq Whisper ──
-ipcMain.handle('transcribe-audio', async (_event, { filePath, apiKey }) => {
-  // Use dynamic import for node-fetch v3, or require for v2
-  let fetch, FormData;
+ipcMain.handle('transcribe-audio', async (_event, { filePath, apiKey }: { filePath: string; apiKey: string }) => {
+  let fetch: any, FormData: any;
   try {
     fetch    = require('node-fetch');
     FormData = require('form-data');
@@ -101,7 +112,7 @@ ipcMain.handle('transcribe-audio', async (_event, { filePath, apiKey }) => {
 
     const text = await res.text();
     return { ok: true, text: text.trim() };
-  } catch(e) {
+  } catch(e: any) {
     return { ok: false, error: e.message };
   } finally {
     // Clean up temp file
@@ -109,11 +120,13 @@ ipcMain.handle('transcribe-audio', async (_event, { filePath, apiKey }) => {
   }
 });
 
-ipcMain.on('resize', (_e, h) => {
-  const [w] = overlayWin.getSize();
-  overlayWin.setSize(w, Math.min(Math.max(h, 48), 700));
+ipcMain.on('resize', (_e, h: number) => {
+  if (overlayWin) {
+    const [w] = overlayWin.getSize();
+    overlayWin.setSize(w, Math.min(Math.max(h, 48), 700));
+  }
 });
-ipcMain.on('close', () => overlayWin.hide());
+ipcMain.on('close', () => overlayWin && overlayWin.hide());
 ipcMain.on('quit',  () => app.quit());
 
 app.whenReady().then(async () => {
