@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, screen, globalShortcut, session, systemPre
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { InterviewController } from './InterviewController';
 
 let overlayWin: BrowserWindow | null = null;
 
@@ -80,46 +81,7 @@ ipcMain.handle('save-audio', async (_event, { arrayBuffer }: { arrayBuffer: Arra
   }
 });
 
-// ── Transcribe via Groq Whisper ──
-ipcMain.handle('transcribe-audio', async (_event, { filePath, apiKey }: { filePath: string; apiKey: string }) => {
-  let fetch: any, FormData: any;
-  try {
-    fetch    = require('node-fetch');
-    FormData = require('form-data');
-  } catch(e) {
-    return { ok: false, error: 'Missing dependencies. Run: npm install' };
-  }
-
-  try {
-    const form = new FormData();
-    form.append('file', fs.createReadStream(filePath), {
-      filename: 'audio.webm',
-      contentType: 'audio/webm',
-    });
-    form.append('model', 'whisper-large-v3-turbo');
-    form.append('response_format', 'text');
-
-    const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + apiKey, ...form.getHeaders() },
-      body: form,
-    });
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      return { ok: false, error: err?.error?.message || 'Whisper error ' + res.status };
-    }
-
-    const text = await res.text();
-    return { ok: true, text: text.trim() };
-  } catch(e: any) {
-    return { ok: false, error: e.message };
-  } finally {
-    // Clean up temp file
-    try { fs.unlinkSync(filePath); } catch(_) {}
-  }
-});
-
+// IPC window state management
 ipcMain.on('resize', (_e, h: number) => {
   if (overlayWin) {
     const [w] = overlayWin.getSize();
@@ -132,6 +94,10 @@ ipcMain.on('quit',  () => app.quit());
 app.whenReady().then(async () => {
   await requestMicPermission();
   createOverlay();
+  
+  // Initialize the primary App Controller to wire up IPC events
+  new InterviewController();
 });
+
 app.on('will-quit',         () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => app.quit());

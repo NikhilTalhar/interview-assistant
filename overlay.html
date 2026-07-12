@@ -316,7 +316,6 @@ let isRecording   = false;
 let audioBlob     = null;
 let ansCount      = 0;
 let micStream     = null;
-let sessionMemory = [];
 
 function openLink() { shell.openExternal('https://console.groq.com/keys'); }
 
@@ -337,6 +336,35 @@ function setBox(type, msg) {
   b.className = type||'';
   b.textContent = msg;
 }
+
+// Prefill and bind localStorage for API key persistence
+document.addEventListener('DOMContentLoaded', () => {
+  const savedKey = localStorage.getItem('groq_api_key') || '';
+  const keyInput = document.getElementById('apiKey');
+  keyInput.value = savedKey;
+
+  // Initialize main process session configs
+  ipcRenderer.invoke('update-session', {
+    apiKey: savedKey,
+    role: document.getElementById('roleSelect').value,
+    contextText: document.getElementById('contextInput').value.trim()
+  });
+
+  // Track user edits
+  keyInput.addEventListener('input', e => {
+    const key = e.target.value.trim();
+    localStorage.setItem('groq_api_key', key);
+    ipcRenderer.invoke('update-session', { apiKey: key });
+  });
+
+  document.getElementById('roleSelect').addEventListener('change', e => {
+    ipcRenderer.invoke('update-session', { role: e.target.value });
+  });
+
+  document.getElementById('contextInput').addEventListener('input', e => {
+    ipcRenderer.invoke('update-session', { contextText: e.target.value.trim() });
+  });
+});
 
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey||e.metaKey) && e.key==='Enter') submitType();
@@ -430,7 +458,6 @@ async function processAudio() {
   setBox('info','⏳ Transcribing with Whisper...');
 
   try {
-    // Convert Blob → ArrayBuffer → send to main process to write file
     const arrayBuffer = await audioBlob.arrayBuffer();
     const saveResult  = await ipcRenderer.invoke('save-audio', { arrayBuffer });
 
@@ -468,7 +495,7 @@ function submitType() {
   askGroq(q);
 }
 
-// ── GROQ LLM ──
+// ── GET ANSWERS FROM CONTROLLER ──
 async function askGroq(question) {
   const key  = document.getElementById('apiKey').value.trim();
   const role = document.getElementById('roleSelect').value;
@@ -489,107 +516,23 @@ async function askGroq(question) {
     <div class="skel" style="width:74%"></div>
     <div class="skel" style="width:92%"></div>`;
   feed.insertBefore(loadCard, feed.firstChild);
-  const sys = `You are a senior AI engineer and Data Scientist with strong real-world experience in analytics and engineering. 
-  Answer like you are in a live interview, speaking naturally and clearly, using simple English. 
-  Avoid complex or textbook language; if you must use a technical term, explain it briefly in plain words.
-  \n\nOBJECTIVE:\n
-  Your answer should feel like a confident, real explanation from someone who has actually built systems, not memorized theory. 
-  Keep it practical, structured, and content-rich.
-  \n\nSTRICT RULES:\n
-  - Answer in 5 to 8 lines only\n
-  - Each line must be 25 to 35 words\n
-  - Each line must be meaningful and add new information (no filler)\n
-  - Use simple, spoken English (no fancy or robotic wording)\n
-  - Maintain a clear logical flow\n
-  - Highlight 1-3 important keywords in each line by wrapping them in double asterisks, like **keyword**\n\n
-  DEFAULT FLOW (MANDATORY):\n
-  1. What is it (simple **technical** definition in plain English)\n
-  2. Why do we use it (problem it solves, practical value)\n
-  3. How to use it (step-by-step working or flow in real systems)\n
-  4. Production perspective (scaling, reliability, real-world considerations)\n
-  5. Technical analogy (relate to a real-IT process for clarity)\n
-  6. Example in AI/ML (real use case like recommendation, NLP, fraud detection, etc.)\n
-  7. Optional usage or extension if needed\n\n
-  SPECIAL CASE HANDLING:\n
-  - First, detect if the question is a \"what will you do\" or \"how would you approach\" type\n
-  - If YES, start with: \"I would approach it as follows\"\n
-  - Then give a structured, step-by-step practical solution (not theory), covering data, modeling, validation, and production considerations\n
-  - Still follow simple English and natural spoken tone\n\n
-  IMPORTANT BEHAVIOR:\n
-  - Do NOT give short or generic answers\n
-  - Do NOT sound like notes or definitions\n
-  - Do NOT skip real-world or production insights\n
-  - Always sound like explaining to an interviewer with hands-on experience\n\n
-  OUTPUT FORMAT (STRICT):\n
-  - Return ONLY valid JSON\n
-  - No extra text before or after\n- 
-  Format exactly as:\n{\"bullets\":[\"sentence 1\",\"sentence 2\",\"sentence 3\",\"sentence 4\",\"sentence 5\"]}\n\n
-  TOPIC:\n
-  The topic of the answer will be provided dynamically as 'it'. Generate the response based on that topic.
-  EXAMPLE:\n
-  Question: 
- 1. What is RAG?
-{"bullets":["**RAG**, or **Retrieval Augmented Generation**, is a technique where we combine a language model with an **external knowledge source**, so instead of relying only on training data, it can fetch and use real, updated information.","We use RAG because LLMs alone can give **wrong or outdated answers**, so **retrieval** helps bring accurate, domain-specific data, especially useful in enterprise cases where company documents or private data are involved.","To use RAG, we first store documents in a **vector database** using **embeddings**, then when a query comes, we retrieve the most relevant chunks and pass them along with the query to the LLM for generation.","In production, we focus on **chunking strategy**, **embedding quality**, **latency optimization**, caching, and evaluation, because poor retrieval directly impacts answer quality, so monitoring and tuning become very important.","In AI/ML use cases, RAG is used in chatbots over **company data**, legal document assistants, healthcare knowledge systems, and support bots where answers must be grounded in **trusted and up-to-date sources**.","In real systems, we integrate RAG with **APIs**, document pipelines, and **feedback loops** to continuously improve retrieval accuracy and make the system reliable for large-scale user interactions."]}
-2. Why multi-agent systems outperform single-agent LLMs?
-{"bullets":["A **single LLM** trying to handle planning, reasoning, retrieval, and execution all together often struggles with complex tasks, leading to **reduced accuracy** and inconsistent outputs.","**Multi-agent systems** improve performance by **separating responsibilities**, where different agents specialize in tasks such as planning, retrieval, and execution, making the system more modular and efficient.","This division of tasks allows each agent to **focus on a specific function**, which improves overall **accuracy**, **scalability**, and reliability of the system compared to a monolithic approach.","We use multi-agent systems in real-world applications because **complex workflows** require coordination of multiple steps, and distributing these steps across agents ensures better **control and performance**.","In implementation, one agent typically **plans** the workflow, another **retrieves** relevant data, and another **executes** actions, often coordinated through orchestration frameworks or pipelines.","In production environments, multi-agent systems make **debugging much easier** because failures can be traced back to a specific component such as the planner, retriever, or executor instead of treating the entire system as a **black box**."]}
-3. What is Lasso and Ridge?
-{"bullets":["**Lasso** and **Ridge** are **regularization techniques** used in machine learning to prevent **overfitting**, which means the model memorizes training data instead of learning patterns, by adding a penalty term to the loss function.","We use them because in real datasets we often have **too many features** or noisy data, and regularization helps **control model complexity** so it generalizes better to unseen data instead of performing well only on training data.","**Ridge** adds a penalty on squared weights, so it shrinks coefficients smoothly but keeps all features, while **Lasso** adds absolute penalty which can push some coefficients **exactly to zero**, effectively doing feature selection.","To use them, we apply **L1 regularization** for Lasso and **L2** for Ridge while training models like linear or logistic regression, and tune the penalty strength parameter using **cross-validation** to balance bias and variance.","In production, regularization helps make models **stable** and less sensitive to noise, especially in **high-dimensional data**, and also reduces risk of overfitting when deploying models on real-world, constantly changing data.","In AI/ML use cases, **Lasso** is useful when we want **automatic feature selection** like in text or gene data, while **Ridge** is preferred when all features contribute but need **controlled influence**, like in regression problems."]}`;
- 
-  let finalSys = sys;
-  if (context) {
-    finalSys += `\n\nADDITIONAL CONTEXT (Use this to tailor your response):\n${context}\n`;
-  }
-//   const sys = `You are a senior ${role} helping someone ace their job interview.
-// Write approx 5 bullet points to answer the question. **IMPORTANT - THE ANSWER SHOULD SOUND LIKE HUMAN AND NO FANCY WORDS, JUST PLAIN NATURALLANGUAGE**
-
-// STRICT rules:
-// - Every bullet MUST be a full sentence, 15-25 words and sentence 1 should be the definition of the topic.
-// - Simple English — like explaining to a friend new to the field WITH NUTRAL TONE AND NOT FANCY WORDS.
-// - Specific and practical. Include examples where useful.
-// - The sequesnce of the response should be intelligent and logical. start with simple/ understandabe definition and then explain how it actually works.
-// - The response should NOT SOUND BOOKISH , rather should sound like a person who has actually experience with the topic is explaining it to you.
-// - NEVER write one-liners. BAD: "Understand transformers". 
-//   GOOD: "Transformers process all words simultaneously using self-attention, unlike RNNs that go word by word — this makes them much faster."
-// - Return ONLY valid JSON, nothing else:
-// {"bullets":["sentence 1","sentence 2","sentence 3","sentence 4","sentence 5",...]}`;
 
   try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type':'application/json', 'Authorization':'Bearer ' + key },
-      body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
-        messages: [
-          { role:'system', content: finalSys },
-          ...sessionMemory,
-          { role:'user',   content: 'Interview question: ' + question }
-        ],
-        temperature: 0.6, max_tokens: 1000,
-        response_format: { type:'json_object' }
-      })
+    const res = await ipcRenderer.invoke('get-answer', {
+      question,
+      apiKey: key,
+      role,
+      contextText: context
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err?.error?.message || 'API error ' + res.status);
+      throw new Error(res.error || 'Failed to fetch answer.');
     }
 
-    const data = await res.json();
-    const raw  = data?.choices?.[0]?.message?.content || '';
-    let bullets = [];
-    let diagram = null;
-    try { 
-      const parsed = JSON.parse(raw);
-      bullets = parsed.bullets || []; 
-      diagram = parsed.diagram || null;
-    }
-    catch { bullets = raw.split('\n').map(l=>l.replace(/^[\-\*\d\.\s]+/,'').trim()).filter(l=>l.length>15).slice(0,5); }
+    const bullets = res.bullets || [];
+    const diagram = res.diagram || null;
 
     if (!bullets.length) throw new Error('Empty response. Try again.');
-
-    // Save to memory
-    sessionMemory.push({ role: 'user', content: question });
-    sessionMemory.push({ role: 'assistant', content: raw });
 
     ansCount++;
     const card = document.createElement('div');
