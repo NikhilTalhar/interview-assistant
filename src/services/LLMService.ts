@@ -1,12 +1,128 @@
 import fetch from 'node-fetch';
 import { Message } from '../core/InterviewSession';
 
+const NON_CHAT_MODEL_RE = /(whisper|orpheus|tts|playai|guard|embed|rerank|moderation|prompt-guard|safeguard)/i;
+
+const PREFERRED_CHAT_MODELS = [
+  'llama-3.3-70b-versatile',
+  'openai/gpt-oss-120b',
+  'llama-3.1-8b-instant',
+  'qwen/qwen3-32b',
+];
+
 export interface LLMResponse {
   bullets: string[];
   diagram?: string | null;
 }
 
+export interface IntelligenceSnapshot {
+  mode: string;
+  summary: string;
+  extractedFacts: string[];
+  intentAndTone: string;
+  objections: string[];
+  missingInfo: string[];
+  nextBestQuestion: string;
+  suggestedResponse: string;
+}
+
+export function filterChatModels(models: Array<{ id: string; active?: boolean }>): string[] {
+  const valid = models
+    .filter((m) => m && m.active !== false && typeof m.id === 'string' && !NON_CHAT_MODEL_RE.test(m.id))
+    .map((m) => m.id);
+
+  const unique = Array.from(new Set(valid));
+  unique.sort((a, b) => {
+    const ai = PREFERRED_CHAT_MODELS.indexOf(a);
+    const bi = PREFERRED_CHAT_MODELS.indexOf(b);
+    if (ai !== -1 && bi !== -1) return ai - bi;
+    if (ai !== -1) return -1;
+    if (bi !== -1) return 1;
+    return a.localeCompare(b);
+  });
+  return unique;
+}
+
+export function extractJsonObject(raw: string): Record<string, any> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const direct = JSON.parse(trimmed);
+    return direct && typeof direct === 'object' ? direct : null;
+  } catch {
+    const match = trimmed.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      const parsed = JSON.parse(match[0]);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
 export class LLMService {
+  /**
+   * Low-level chat completion helper with automatic retry if Groq rejects strict json_object validation.
+   */
+  private async requestChat(
+    apiKey: string,
+    messages: Array<{ role: string; content: string }>,
+    options: { model?: string; temperature?: number; maxTokens?: number; jsonMode?: boolean } = {}
+  ): Promise<string> {
+    const model = options.model || 'llama-3.3-70b-versatile';
+    const temperature = options.temperature ?? 0.5;
+    const maxTokens = options.maxTokens ?? 900;
+    const jsonMode = options.jsonMode ?? true;
+
+    const doFetch = async (useJsonMode: boolean) => {
+      const body: Record<string, any> = {
+        model,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+      };
+      if (useJsonMode) {
+        body.response_format = { type: 'json_object' };
+      }
+
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+      const data: any = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, statusText: res.statusText, data };
+    };
+
+    let attempt = await doFetch(jsonMode);
+
+    // Retry once without strict json_object mode if Groq returns a JSON validation error
+    if (
+      !attempt.ok &&
+      jsonMode &&
+      attempt.status === 400 &&
+      /failed to validate json|json_validate_failed|json mode/i.test(attempt.data?.error?.message || '')
+    ) {
+      console.warn('LLMService: Retrying without strict response_format json_object.');
+      attempt = await doFetch(false);
+    }
+
+    if (!attempt.ok) {
+      throw new Error(attempt.data?.error?.message || `API Error: ${attempt.statusText} (${attempt.status})`);
+    }
+
+    const rawContent = attempt.data?.choices?.[0]?.message?.content || '';
+    if (!rawContent) {
+      throw new Error('Received empty response from the language model.');
+    }
+    return rawContent;
+  }
+
   /**
    * Completes a chat request via the Groq API.
    */
@@ -21,64 +137,38 @@ export class LLMService {
       throw new Error('Groq API Key is not set.');
     }
 
-    const model = options.model || 'llama-3.3-70b-versatile';
-    const temperature = options.temperature ?? 0.6;
-    const maxTokens = options.maxTokens ?? 1000;
-
     const messages = [
       { role: 'system', content: systemPrompt },
       ...history,
-      { role: 'user', content: `Interview question: ${question}` }
+      { role: 'user', content: `Interview question: ${question}` },
     ];
 
     try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          max_tokens: maxTokens,
-          response_format: { type: 'json_object' }
-        })
+      const rawContent = await this.requestChat(apiKey, messages, {
+        ...options,
+        temperature: options.temperature ?? 0.6,
+        maxTokens: options.maxTokens ?? 1000,
+        jsonMode: true,
       });
 
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || `API Error: ${res.statusText} (${res.status})`);
-      }
-
-      const responseBody: any = await res.json();
-      const rawContent = responseBody?.choices?.[0]?.message?.content || '';
-
-      if (!rawContent) {
-        throw new Error('Received empty response from the language model.');
-      }
-
-      try {
-        const parsed = JSON.parse(rawContent);
+      const parsed = extractJsonObject(rawContent);
+      if (parsed && Array.isArray(parsed.bullets)) {
         return {
-          bullets: parsed.bullets || [],
-          diagram: parsed.diagram || null
-        };
-      } catch (parseErr) {
-        // Fallback if the response is not valid JSON despite json_object mode
-        console.warn('LLMService: Failed to parse JSON response. Falling back to line separation.', parseErr);
-        const fallbackBullets = rawContent
-          .split('\n')
-          .map((line: string) => line.replace(/^[\-\*\d\.\s]+/, '').trim())
-          .filter((line: string) => line.length > 15)
-          .slice(0, 5);
-
-        return {
-          bullets: fallbackBullets,
-          diagram: null
+          bullets: parsed.bullets.map((b: any) => String(b)).filter((b: string) => b.trim().length > 0),
+          diagram: parsed.diagram || null,
         };
       }
+
+      const fallbackBullets = rawContent
+        .split('\n')
+        .map((line: string) => line.replace(/^[\-\*\d\.\s]+/, '').trim())
+        .filter((line: string) => line.length > 15)
+        .slice(0, 6);
+
+      return {
+        bullets: fallbackBullets.length ? fallbackBullets : [rawContent.trim()],
+        diagram: null,
+      };
     } catch (error: any) {
       console.error('LLMService Error:', error);
       throw new Error(error.message || 'Failed to complete request via Groq LLM API.');
@@ -86,7 +176,46 @@ export class LLMService {
   }
 
   /**
-   * Fetches active chat models available on Groq API for the given API key.
+   * Generates real-time structured conversation intelligence (S3 Live Copilot).
+   */
+  public async analyzeConversation(
+    apiKey: string,
+    systemPrompt: string,
+    transcriptText: string,
+    mode: string,
+    extraContext: string,
+    options: { model?: string; temperature?: number; maxTokens?: number } = {}
+  ): Promise<IntelligenceSnapshot> {
+    if (!apiKey) {
+      throw new Error('Groq API Key is not set.');
+    }
+
+    const userContent = [
+      extraContext ? `BUSINESS / USER CONTEXT:\n${extraContext}` : '',
+      `LIVE CONVERSATION TRANSCRIPT:\n${transcriptText}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const rawContent = await this.requestChat(
+      apiKey,
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent },
+      ],
+      {
+        model: options.model,
+        temperature: options.temperature ?? 0.3,
+        maxTokens: options.maxTokens ?? 700,
+        jsonMode: true,
+      }
+    );
+
+    return parseIntelligenceSnapshot(rawContent, mode);
+  }
+
+  /**
+   * Fetches active chat models available on Groq API (excluding TTS/audio/guard models).
    */
   public async getAvailableModels(apiKey: string): Promise<string[]> {
     if (!apiKey) return [];
@@ -94,16 +223,13 @@ export class LLMService {
       const res = await fetch('https://api.groq.com/openai/v1/models', {
         headers: {
           'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        }
+          'Content-Type': 'application/json',
+        },
       });
       if (!res.ok) return [];
       const data: any = await res.json();
       if (data && Array.isArray(data.data)) {
-        return data.data
-          .filter((m: any) => m.active !== false && !m.id.toLowerCase().includes('whisper'))
-          .map((m: any) => m.id)
-          .sort();
+        return filterChatModels(data.data);
       }
       return [];
     } catch (err) {
@@ -111,4 +237,34 @@ export class LLMService {
       return [];
     }
   }
+}
+
+export function parseIntelligenceSnapshot(raw: string, mode: string): IntelligenceSnapshot {
+  const parsed = extractJsonObject(raw);
+  const toList = (val: any): string[] =>
+    Array.isArray(val) ? val.map((x) => String(x).trim()).filter(Boolean) : [];
+
+  if (parsed) {
+    return {
+      mode,
+      summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
+      extractedFacts: toList(parsed.extractedFacts),
+      intentAndTone: typeof parsed.intentAndTone === 'string' ? parsed.intentAndTone.trim() : '',
+      objections: toList(parsed.objections),
+      missingInfo: toList(parsed.missingInfo),
+      nextBestQuestion: typeof parsed.nextBestQuestion === 'string' ? parsed.nextBestQuestion.trim() : '',
+      suggestedResponse: typeof parsed.suggestedResponse === 'string' ? parsed.suggestedResponse.trim() : '',
+    };
+  }
+
+  return {
+    mode,
+    summary: raw.trim().slice(0, 280),
+    extractedFacts: [],
+    intentAndTone: '',
+    objections: [],
+    missingInfo: [],
+    nextBestQuestion: '',
+    suggestedResponse: raw.trim(),
+  };
 }

@@ -1,9 +1,16 @@
 import { ipcMain } from 'electron';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { InterviewSession } from '../core/InterviewSession';
 import { ContextManager } from '../core/ContextManager';
 import { PromptBuilder } from '../core/PromptBuilder';
 import { LLMService } from '../services/LLMService';
 import { SpeechService } from '../services/SpeechService';
+import { TranscriptEngine, SpeakerSource } from '../audio/TranscriptEngine';
+import { SlidingWindowRateLimiter, parseRetryAfterMs } from '../audio/RateLimiter';
+import { getTurnWaitMs } from '../audio/TurnDetector';
+import { buildIntelligencePrompt, normalizeCopilotMode } from '../core/IntelligencePrompts';
 
 // Import providers
 import { AudioProvider } from '../providers/AudioProvider';
@@ -19,6 +26,9 @@ export class InterviewController {
   private promptBuilder: PromptBuilder;
   private llmService: LLMService;
   private speechService: SpeechService;
+  private transcriptEngine: TranscriptEngine;
+  private whisperLimiter: SlidingWindowRateLimiter;
+  private liveChunkSeq = 0;
 
   constructor() {
     this.session = new InterviewSession();
@@ -26,6 +36,8 @@ export class InterviewController {
     this.promptBuilder = new PromptBuilder();
     this.llmService = new LLMService();
     this.speechService = new SpeechService();
+    this.transcriptEngine = new TranscriptEngine({ mergeWindowMs: 12_000 });
+    this.whisperLimiter = new SlidingWindowRateLimiter({ maxRequests: 9, windowMs: 60_000 });
 
     this.initProviders();
     this.registerIpcHandlers();
@@ -152,6 +164,144 @@ export class InterviewController {
     // 4. Clear memory logs
     ipcMain.handle('clear-session', () => {
       this.session.clearHistory();
+      this.transcriptEngine.clear();
+      return { ok: true };
+    });
+
+    // 4b. Rolling live transcript ingestion (dual audio: You / Other)
+    ipcMain.handle(
+      'transcript:ingest-chunk',
+      async (
+        _event,
+        payload: {
+          arrayBuffer: ArrayBuffer;
+          apiKey: string;
+          source: SpeakerSource;
+          timestamp: number;
+          durationMs?: number;
+          rms?: number;
+        }
+      ) => {
+        try {
+          if (!payload.apiKey) {
+            return { ok: false, entry: null, error: 'Groq API Key is not set.' };
+          }
+          if (!payload.arrayBuffer || payload.arrayBuffer.byteLength < 600) {
+            return { ok: true, entry: null, filtered: true };
+          }
+
+          const limit = this.whisperLimiter.tryAcquire();
+          if (!limit.allowed) {
+            return {
+              ok: true,
+              entry: null,
+              rateLimited: true,
+              retryAfterMs: limit.retryAfterMs,
+            };
+          }
+
+          this.session.updateSettings({ apiKey: payload.apiKey });
+          this.liveChunkSeq += 1;
+          const tmpFile = path.join(
+            os.tmpdir(),
+            `live_${payload.source}_${Date.now()}_${this.liveChunkSeq}.webm`
+          );
+          fs.writeFileSync(tmpFile, Buffer.from(payload.arrayBuffer));
+
+          let text = '';
+          try {
+            text = await this.speechService.transcribe(tmpFile, payload.apiKey);
+          } catch (txErr: any) {
+            const msg = String(txErr?.message || '');
+            if (/rate limit|429/i.test(msg)) {
+              const retryAfterMs = parseRetryAfterMs(msg, 6000);
+              this.whisperLimiter.applyBackoff(retryAfterMs);
+              return { ok: true, entry: null, rateLimited: true, retryAfterMs };
+            }
+            throw txErr;
+          }
+
+          const result = this.transcriptEngine.addChunkWithMeta({
+            source: payload.source,
+            text,
+            timestamp: payload.timestamp,
+            durationMs: payload.durationMs,
+            rms: payload.rms,
+          });
+
+          if (result?.entry) {
+            this.session.setAudioTranscript(this.transcriptEngine.formatForContext());
+          }
+
+          return {
+            ok: true,
+            entry: result?.entry ?? null,
+            merged: result?.merged ?? false,
+            recommendedWaitMs: result?.entry ? getTurnWaitMs(result.entry.text) : undefined,
+            filtered: !result?.entry,
+          };
+        } catch (err: any) {
+          console.error('Live chunk transcription error:', err);
+          return { ok: false, entry: null, error: err?.message || 'Live transcription failed.' };
+        }
+      }
+    );
+
+    ipcMain.handle(
+      'intelligence:analyze',
+      async (
+        _event,
+        payload: {
+          apiKey: string;
+          mode: string;
+          model?: string;
+          contextText?: string;
+          transcriptOverride?: string;
+        }
+      ) => {
+        try {
+          if (!payload.apiKey) {
+            return { ok: false, error: 'Groq API Key is not set.' };
+          }
+          const transcriptText = (
+            payload.transcriptOverride ?? this.transcriptEngine.formatForContext(40)
+          ).trim();
+          if (!transcriptText) {
+            return { ok: false, error: 'No conversation transcript yet. Speak or play call audio first.' };
+          }
+
+          const mode = normalizeCopilotMode(payload.mode);
+          const systemPrompt = buildIntelligencePrompt(mode);
+          const model = payload.model || this.session.settings.model;
+          const extraContext = (payload.contextText ?? this.session.jobDescription ?? '').trim();
+
+          this.session.updateSettings({ apiKey: payload.apiKey, model });
+
+          const snapshot = await this.llmService.analyzeConversation(
+            payload.apiKey,
+            systemPrompt,
+            transcriptText,
+            mode,
+            extraContext,
+            { model, temperature: 0.3, maxTokens: 700 }
+          );
+
+          return { ok: true, snapshot };
+        } catch (err: any) {
+          console.error('Intelligence analysis error:', err);
+          return { ok: false, error: err?.message || 'Failed to analyze conversation.' };
+        }
+      }
+    );
+
+    ipcMain.handle('transcript:get', () => ({
+      ok: true,
+      entries: this.transcriptEngine.getEntries(),
+    }));
+
+    ipcMain.handle('transcript:clear', () => {
+      this.transcriptEngine.clear();
+      this.session.setAudioTranscript('');
       return { ok: true };
     });
 

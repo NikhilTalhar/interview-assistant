@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen, globalShortcut, session, systemPreferences, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, screen, globalShortcut, session, systemPreferences, shell, desktopCapturer } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -8,7 +8,7 @@ import { PrivacyManager, PrivacyStatus, isSafeExternalUrl } from './privacy';
 let overlayWin: BrowserWindow | null = null;
 const privacyManager = new PrivacyManager({ defaultEnabled: true });
 
-const ALLOWED_PERMISSIONS = new Set(['media', 'audioCapture', 'microphone', 'clipboard-read', 'clipboard-sanitized-write']);
+const ALLOWED_PERMISSIONS = new Set(['media', 'audioCapture', 'microphone', 'display-capture', 'clipboard-read', 'clipboard-sanitized-write']);
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -135,11 +135,27 @@ ipcMain.handle('open-external', async (_event, rawUrl: string) => {
   return { ok: true };
 });
 
-// ── Save audio blob sent from renderer ──
+// ── Provide primary screen source for Windows loopback audio capture ──
+ipcMain.handle('audio:get-desktop-source', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({ types: ['screen'] });
+    if (!sources.length) {
+      return { ok: false, error: 'No screen source found for system audio capture.' };
+    }
+    const primary = sources[0];
+    return { ok: true, id: primary.id, name: primary.name };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Failed to get desktop audio source.' };
+  }
+});
+
+// ── Save audio blob sent from renderer (collision-safe filename) ──
+let audioSaveSeq = 0;
 ipcMain.handle('save-audio', async (_event, { arrayBuffer }: { arrayBuffer: ArrayBuffer }) => {
   try {
+    audioSaveSeq += 1;
     const buf     = Buffer.from(arrayBuffer);
-    const tmpFile = path.join(os.tmpdir(), 'interview_audio_' + Date.now() + '.webm');
+    const tmpFile = path.join(os.tmpdir(), `interview_audio_${Date.now()}_${audioSaveSeq}.webm`);
     fs.writeFileSync(tmpFile, buf);
     return { ok: true, filePath: tmpFile };
   } catch(e: any) {

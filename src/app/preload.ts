@@ -7,6 +7,27 @@ export interface PrivacyStatusPayload {
   warning: string | null;
 }
 
+export type SpeakerSourcePayload = 'you' | 'other';
+
+export interface TranscriptEntryPayload {
+  id: string;
+  source: SpeakerSourcePayload;
+  text: string;
+  timestamp: number;
+  durationMs: number;
+}
+
+export interface IntelligenceSnapshotPayload {
+  mode: string;
+  summary: string;
+  extractedFacts: string[];
+  intentAndTone: string;
+  objections: string[];
+  missingInfo: string[];
+  nextBestQuestion: string;
+  suggestedResponse: string;
+}
+
 export interface AssistantAPI {
   resize: (height: number) => void;
   close: () => void;
@@ -22,6 +43,33 @@ export interface AssistantAPI {
     filePath: string;
     apiKey: string;
   }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  getDesktopAudioSource: () => Promise<{ ok: boolean; id?: string; name?: string; error?: string }>;
+  ingestLiveAudioChunk: (payload: {
+    arrayBuffer: ArrayBuffer;
+    apiKey: string;
+    source: SpeakerSourcePayload;
+    timestamp: number;
+    durationMs?: number;
+    rms?: number;
+  }) => Promise<{
+    ok: boolean;
+    entry: TranscriptEntryPayload | null;
+    merged?: boolean;
+    recommendedWaitMs?: number;
+    filtered?: boolean;
+    rateLimited?: boolean;
+    retryAfterMs?: number;
+    error?: string;
+  }>;
+  analyzeLiveConversation: (payload: {
+    apiKey: string;
+    mode: string;
+    model?: string;
+    contextText?: string;
+    transcriptOverride?: string;
+  }) => Promise<{ ok: boolean; snapshot?: IntelligenceSnapshotPayload; error?: string }>;
+  getTranscript: () => Promise<{ ok: boolean; entries: TranscriptEntryPayload[] }>;
+  clearTranscript: () => Promise<{ ok: boolean }>;
   getAnswer: (payload: {
     question: string;
     apiKey: string;
@@ -46,6 +94,11 @@ const api: AssistantAPI = {
   updateSession: (data) => ipcRenderer.invoke('update-session', data),
   saveAudio: (arrayBuffer) => ipcRenderer.invoke('save-audio', { arrayBuffer }),
   transcribeAudio: (payload) => ipcRenderer.invoke('transcribe-audio', payload),
+  getDesktopAudioSource: () => ipcRenderer.invoke('audio:get-desktop-source'),
+  ingestLiveAudioChunk: (payload) => ipcRenderer.invoke('transcript:ingest-chunk', payload),
+  analyzeLiveConversation: (payload) => ipcRenderer.invoke('intelligence:analyze', payload),
+  getTranscript: () => ipcRenderer.invoke('transcript:get'),
+  clearTranscript: () => ipcRenderer.invoke('transcript:clear'),
   getAnswer: (payload) => ipcRenderer.invoke('get-answer', payload),
   getModels: (payload) => ipcRenderer.invoke('get-models', payload),
   clearSession: () => ipcRenderer.invoke('clear-session'),

@@ -16,9 +16,15 @@
   }
   #container {
     width: 100%; height: 100vh; display: flex; flex-direction: column;
-    background: rgba(10,12,18,0.90);
+    background: rgba(11,14,22,0.96);
     backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; overflow: hidden;
+  }
+  #setupPanel {
+    display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  #setupPanel.collapsed {
+    display: none;
   }
 
   /* TITLE BAR */
@@ -163,6 +169,106 @@
     display:none; padding:8px 10px; gap:7px;
     border-bottom:1px solid rgba(255,255,255,.06); flex-shrink:0; flex-direction:column;
   }
+
+  /* LIVE CALL PANEL */
+  #livePanel {
+    display:none; padding:8px 10px; gap:7px;
+    flex:1; min-height:0; overflow:hidden; flex-direction:column;
+  }
+  #liveScroll {
+    flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:7px;
+    padding-right:3px;
+  }
+  #liveScroll::-webkit-scrollbar { width:5px; }
+  #liveScroll::-webkit-scrollbar-track { background:rgba(255,255,255,.04); border-radius:4px; }
+  #liveScroll::-webkit-scrollbar-thumb { background:rgba(79,158,255,.45); border-radius:4px; }
+  #liveScroll::-webkit-scrollbar-thumb:hover { background:rgba(79,158,255,.7); }
+  .live-sources {
+    display:flex; gap:6px; align-items:center; flex-wrap:wrap;
+  }
+  .src-pill {
+    font-size:10px; font-weight:600; padding:3px 8px; border-radius:999px;
+    border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05);
+    color:rgba(255,255,255,.55); cursor:pointer; transition:all .15s;
+    font-family:'Segoe UI',sans-serif;
+  }
+  .src-pill:hover { filter:brightness(1.18); border-color:rgba(255,255,255,.28); }
+  .src-pill.on {
+    border-color:rgba(62,207,142,.4); background:rgba(62,207,142,.12); color:#3ecf8e;
+  }
+  .src-pill.muted {
+    border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.12); color:#fbbf24;
+  }
+  .src-pill.err {
+    border-color:rgba(248,113,113,.4); background:rgba(248,113,113,.12); color:#f87171;
+  }
+  #liveStatus {
+    font-size:10.5px; padding:5px 9px; border-radius:7px;
+    border:1px solid rgba(255,255,255,.07); background:rgba(255,255,255,.03);
+    color:rgba(255,255,255,.5); line-height:1.4;
+  }
+  #liveStatus.ok { border-color:rgba(62,207,142,.3); color:#3ecf8e; background:rgba(62,207,142,.07); }
+  #liveStatus.err { border-color:rgba(248,113,113,.3); color:#f87171; background:rgba(248,113,113,.08); }
+  #liveFeed {
+    display:flex; flex-direction:column; gap:5px; padding:2px 0 8px 0;
+  }
+  .tx-row {
+    font-size:11.5px; line-height:1.45; color:rgba(255,255,255,.88);
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.07);
+    border-radius:7px; padding:5px 8px;
+  }
+  .tx-meta {
+    display:flex; gap:6px; align-items:center; margin-bottom:2px; font-size:9px;
+    color:rgba(255,255,255,.35); font-family:monospace;
+  }
+  .tx-badge {
+    font-weight:700; padding:1px 5px; border-radius:4px; letter-spacing:.3px;
+  }
+  .tx-badge.you { background:rgba(79,158,255,.2); color:#7ec8ff; }
+  .tx-badge.other { background:rgba(62,207,142,.2); color:#3ecf8e; }
+  .tx-empty {
+    font-size:11px; color:rgba(255,255,255,.28); text-align:center; padding:10px 6px;
+  }
+  .copilot-bar {
+    display:flex; gap:6px; align-items:center;
+  }
+  .copilot-card {
+    background:rgba(79,158,255,.07); border:1px solid rgba(79,158,255,.25);
+    border-radius:9px; padding:8px 10px; display:flex; flex-direction:column; gap:6px;
+    font-size:11.5px; line-height:1.45; color:rgba(255,255,255,.9);
+  }
+  .copilot-sec-title {
+    font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+    color:rgba(255,255,255,.45); margin-bottom:2px;
+  }
+  .chip-wrap { display:flex; flex-wrap:wrap; gap:4px; }
+  .fact-chip {
+    font-size:10px; padding:2px 6px; border-radius:999px;
+    background:rgba(62,207,142,.14); border:1px solid rgba(62,207,142,.3); color:#7ef0be;
+  }
+  .warn-chip {
+    font-size:10px; padding:2px 6px; border-radius:999px;
+    background:rgba(251,191,36,.12); border:1px solid rgba(251,191,36,.32); color:#fcd34d;
+  }
+  .copilot-highlight {
+    background:rgba(255,255,255,.05); border-left:2px solid #4f9eff;
+    padding:5px 8px; border-radius:0 6px 6px 0; font-size:11.5px;
+  }
+  .copilot-copy {
+    font-size:9.5px; padding:2px 6px; border-radius:5px; border:1px solid rgba(255,255,255,.15);
+    background:rgba(255,255,255,.07); color:rgba(255,255,255,.75); cursor:pointer;
+  }
+  .copilot-copy:hover { background:rgba(255,255,255,.15); color:#fff; }
+  .pending-banner {
+    width:100%; border:1px solid rgba(62,207,142,.45); background:rgba(62,207,142,.16);
+    color:#7ef0be; font-size:11px; font-weight:600; padding:6px 10px; border-radius:8px;
+    cursor:pointer; text-align:center; transition:all .15s; font-family:'Segoe UI',sans-serif;
+  }
+  .pending-banner:hover { background:rgba(62,207,142,.26); color:#fff; }
+  .auto-toggle {
+    font-size:10px; display:flex; align-items:center; gap:4px; color:rgba(255,255,255,.6);
+    cursor:pointer; white-space:nowrap;
+  }
   #typeInput {
     font-family:'Segoe UI',sans-serif; font-size:12px;
     background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1);
@@ -244,12 +350,14 @@
       </div>
     </div>
     <div class="tb-btns">
+      <button class="ib" id="setupToggleBtn" onclick="toggleSetupPanel()" title="Show/hide API key, model & context">⚙</button>
       <button class="privacy-pill" id="privacyBtn" onclick="togglePrivacy()" title="Toggle screen-share privacy (Ctrl+Shift+P)">🛡 Private</button>
       <button class="ib" onclick="window.assistantAPI.resize(48)" title="Minimize">—</button>
       <button class="ib" onclick="window.assistantAPI.close()" title="Hide">✕</button>
     </div>
   </div>
 
+  <div id="setupPanel">
   <div id="keyRow">
     <input type="password" id="apiKey" placeholder="Paste Groq API key (free)..." autocomplete="off"/>
     <span class="freekey" onclick="openLink()">Free key ↗</span>
@@ -278,9 +386,11 @@
   <div id="contextRow">
     <textarea id="contextInput" placeholder="Paste JD, Resume, or context... (optional)"></textarea>
   </div>
+  </div>
 
   <div id="modeRow">
-    <button class="tab active" id="tabVoice" onclick="setMode('voice')">🎙 Voice (Whisper)</button>
+    <button class="tab active" id="tabVoice" onclick="setMode('voice')">🎙 Voice</button>
+    <button class="tab"        id="tabLive"  onclick="setMode('live')">🎧 Live Call</button>
     <button class="tab"        id="tabType"  onclick="setMode('type')">⌨ Type</button>
   </div>
 
@@ -302,6 +412,40 @@
       <div class="wave-bar" style="animation-delay:.35s"></div>
     </div>
     <div id="statusBox" class="info">Press ⏺ Record → speak → press ⏹ Stop → click ✦ Get Answer</div>
+  </div>
+
+  <!-- LIVE CALL PANEL -->
+  <div id="livePanel">
+    <div class="brow">
+      <button class="btn btn-rec" id="liveStartBtn" onclick="startLiveCall()">● Start Live</button>
+      <button class="btn" id="livePauseBtn" onclick="togglePauseLiveCall()" disabled>⏸ Pause</button>
+      <button class="btn" id="liveStopBtn" onclick="stopLiveCall()" disabled>⏹ Stop</button>
+    </div>
+    <div class="live-sources">
+      <button type="button" class="src-pill on" id="srcMic" onclick="toggleSource('you')" title="Click to mute/unmute microphone">Mic (You): READY</button>
+      <button type="button" class="src-pill on" id="srcSys" onclick="toggleSource('other')" title="Click to mute/unmute system audio">System (Other): READY</button>
+      <button class="ib" style="margin-left:auto" onclick="clearLiveTranscript()" title="Clear transcript & advice">🗑</button>
+    </div>
+    <div class="copilot-bar">
+      <select id="copilotModeSelect" title="Live assistance mode">
+        <option value="sales">Sales / Consultant</option>
+        <option value="meeting">Meeting Copilot</option>
+        <option value="assistant">Personal Assistant</option>
+        <option value="interview">Interview Copilot</option>
+      </select>
+      <label class="auto-toggle" title="Auto-update advice as new speech arrives">
+        <input type="checkbox" id="autoAssistToggle" checked/> Auto
+      </label>
+      <button class="btn btn-ans" style="flex:0 0 auto; padding:6px 10px;" id="adviseNowBtn" onclick="runLiveAdvice(true)">✦ Advise</button>
+    </div>
+    <div id="liveStatus">Ready. Captures Mic + System audio (10s segments, rate-limit safe) and advises you live.</div>
+    <div id="liveScroll">
+      <button type="button" id="pendingAdviceBanner" class="pending-banner" style="display:none;" onclick="applyPendingAdvice()">✨ New advice ready — Click to update</button>
+      <div id="copilotBox" style="display:none;"></div>
+      <div id="liveFeed">
+        <div class="tx-empty" id="liveEmpty">Live transcript will appear here…</div>
+      </div>
+    </div>
   </div>
 
   <!-- TYPE PANEL -->
@@ -372,10 +516,25 @@ async function togglePrivacy() {
   }
 }
 
+function toggleSetupPanel(forceCollapsed) {
+  const panel = document.getElementById('setupPanel');
+  if (!panel) return;
+  const shouldCollapse = typeof forceCollapsed === 'boolean'
+    ? forceCollapsed
+    : !panel.classList.contains('collapsed');
+  panel.classList.toggle('collapsed', shouldCollapse);
+  const btn = document.getElementById('setupToggleBtn');
+  if (btn) btn.title = shouldCollapse ? 'Show setup (API key, model, context)' : 'Hide setup to give more room';
+}
+
 function setMode(m) {
+  const isLive = m === 'live';
   document.getElementById('voicePanel').style.display = m==='voice' ? 'flex' : 'none';
+  document.getElementById('livePanel').style.display  = isLive      ? 'flex' : 'none';
   document.getElementById('typePanel').style.display  = m==='type'  ? 'flex' : 'none';
+  document.getElementById('answerFeed').style.display = isLive      ? 'none' : 'flex';
   document.getElementById('tabVoice').classList.toggle('active', m==='voice');
+  document.getElementById('tabLive').classList.toggle('active',  isLive);
   document.getElementById('tabType').classList.toggle('active',  m==='type');
 }
 
@@ -728,6 +887,505 @@ function esc(s) {
 function formatText(s) {
   let escaped = esc(s);
   return escaped.replace(/\*\*(.*?)\*\*/g, '<strong style="color: #7ec8ff; font-weight: 700; font-size: 13.5px;">$1</strong>');
+}
+
+// ── LIVE CALL DUAL AUDIO CAPTURE (You = Mic, Other = System Loopback) ──
+const LIVE_SEGMENT_MS = 10000; // 10s keeps dual-audio safely within Groq Whisper 10 RPM limit
+const SILENCE_RMS_THRESHOLD = 0.015;
+let liveAdviceTimer = null;
+let liveAdviceInFlight = false;
+let lastSuggestedReply = '';
+let pendingSnapshot = null;
+let hasRenderedAdvice = false;
+
+let liveActive = false;
+let livePaused = false;
+let liveAudioCtx = null;
+let liveChannels = []; // { source, stream, recorder, timer, rafId, analyser, peakRms, stopped }
+const liveSourceEnabled = { you: true, other: true };
+
+function updateSourcePills() {
+  const micCh = liveChannels.find((c) => c.source === 'you');
+  const sysCh = liveChannels.find((c) => c.source === 'other');
+
+  if (!liveActive) {
+    setSourcePill('srcMic', liveSourceEnabled.you ? 'on' : 'muted', `Mic (You): ${liveSourceEnabled.you ? 'READY' : 'MUTED'}`);
+    setSourcePill('srcSys', liveSourceEnabled.other ? 'on' : 'muted', `System (Other): ${liveSourceEnabled.other ? 'READY' : 'MUTED'}`);
+    return;
+  }
+
+  if (micCh) {
+    setSourcePill('srcMic', liveSourceEnabled.you ? 'on' : 'muted', `Mic (You): ${liveSourceEnabled.you ? 'ON' : 'MUTED'}`);
+  } else if (!liveSourceEnabled.you) {
+    setSourcePill('srcMic', 'muted', 'Mic (You): MUTED');
+  }
+
+  if (sysCh) {
+    setSourcePill('srcSys', liveSourceEnabled.other ? 'on' : 'muted', `System (Other): ${liveSourceEnabled.other ? 'ON' : 'MUTED'}`);
+  } else if (!liveSourceEnabled.other) {
+    setSourcePill('srcSys', 'muted', 'System (Other): MUTED');
+  }
+}
+
+function toggleSource(source) {
+  liveSourceEnabled[source] = !liveSourceEnabled[source];
+  const ch = liveChannels.find((c) => c.source === source);
+  if (ch) {
+    ch.stream.getAudioTracks().forEach((t) => { t.enabled = liveSourceEnabled[source]; });
+  }
+  updateSourcePills();
+  const label = source === 'you' ? 'Mic (You)' : 'System (Other)';
+  setLiveStatus(liveSourceEnabled[source] ? 'ok' : '', `${label} ${liveSourceEnabled[source] ? 'unmuted' : 'muted'}.`);
+}
+
+function setLiveStatus(type, msg) {
+  const el = document.getElementById('liveStatus');
+  if (!el) return;
+  el.className = type || '';
+  el.textContent = msg;
+}
+
+function setSourcePill(id, state, label) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = 'src-pill' + (state ? ' ' + state : '');
+  el.textContent = label;
+}
+
+function getBestAudioMimeType() {
+  if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) return 'audio/webm;codecs=opus';
+  if (MediaRecorder.isTypeSupported('audio/webm')) return 'audio/webm';
+  return '';
+}
+
+function appendTranscriptEntry(entry, merged = false) {
+  const feed = document.getElementById('liveFeed');
+  const empty = document.getElementById('liveEmpty');
+  if (empty) empty.remove();
+
+  const existing = merged ? feed.querySelector(`[data-tx-id="${entry.id}"]`) : null;
+  if (existing) {
+    const textEl = existing.querySelector('.tx-text');
+    if (textEl) textEl.textContent = entry.text;
+    feed.scrollTop = feed.scrollHeight;
+    return;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'tx-row';
+  row.setAttribute('data-tx-id', entry.id);
+  const timeStr = new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const label = entry.source === 'you' ? 'YOU' : 'OTHER';
+
+  row.innerHTML = `
+    <div class="tx-meta">
+      <span class="tx-badge ${entry.source}">${label}</span>
+      <span>${timeStr}</span>
+    </div>
+    <div class="tx-text">${esc(entry.text)}</div>`;
+  feed.appendChild(row);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+function startSegmentLoop(channel) {
+  if (!liveActive || channel.stopped) return;
+  if (livePaused || !liveSourceEnabled[channel.source]) {
+    channel.timer = setTimeout(() => startSegmentLoop(channel), 400);
+    return;
+  }
+
+  const mimeType = getBestAudioMimeType();
+  const chunks = [];
+  const startedAt = Date.now();
+  channel.peakRms = 0;
+
+  let recorder;
+  try {
+    recorder = new MediaRecorder(channel.stream, mimeType ? { mimeType } : {});
+  } catch (err) {
+    console.error('Live MediaRecorder error:', channel.source, err);
+    return;
+  }
+
+  channel.recorder = recorder;
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  recorder.onstop = async () => {
+    const durationMs = Date.now() - startedAt;
+    const peakRms = channel.peakRms;
+
+    // Immediately chain the next segment if still live
+    if (liveActive && !channel.stopped) {
+      startSegmentLoop(channel);
+    }
+
+    if (peakRms < SILENCE_RMS_THRESHOLD || !chunks.length) {
+      return; // Skip silent segments locally to save cost & avoid hallucinations
+    }
+
+    const key = document.getElementById('apiKey').value.trim();
+    if (!key) return;
+
+    const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+    if (blob.size < 600) return;
+
+    try {
+      const arrayBuffer = await blob.arrayBuffer();
+      const res = await api.ingestLiveAudioChunk({
+        arrayBuffer,
+        apiKey: key,
+        source: channel.source,
+        timestamp: startedAt,
+        durationMs,
+        rms: peakRms,
+      });
+
+      if (res && res.ok && res.entry) {
+        appendTranscriptEntry(res.entry, Boolean(res.merged));
+        // Only auto-trigger on the OTHER speaker so reading/elaborating never overwrites your card mid-sentence
+        if (res.entry.source === 'other') {
+          scheduleAutoAdvice('other', res.recommendedWaitMs);
+        }
+      } else if (res && res.rateLimited) {
+        const secs = Math.max(1, Math.ceil((res.retryAfterMs || 6000) / 1000));
+        setLiveStatus('', `⏳ Rate-limit guard active — next chunk in ~${secs}s (staying under Groq 10 RPM).`);
+      } else if (res && !res.ok && res.error) {
+        setLiveStatus('err', '⚠ ' + res.error);
+      }
+    } catch (err) {
+      console.error('Live upload error:', err);
+    }
+  };
+
+  recorder.start();
+  channel.timer = setTimeout(() => {
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+  }, LIVE_SEGMENT_MS);
+}
+
+function attachAudioChannel(source, stream) {
+  const srcNode = liveAudioCtx.createMediaStreamSource(stream);
+  const analyser = liveAudioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  srcNode.connect(analyser);
+
+  const data = new Uint8Array(analyser.fftSize);
+  const channel = {
+    source,
+    stream,
+    analyser,
+    recorder: null,
+    timer: null,
+    stopped: false,
+    peakRms: 0,
+    rafId: 0,
+  };
+
+  const sampleRms = () => {
+    if (channel.stopped || !liveActive) return;
+    if (!livePaused) {
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / data.length);
+      if (rms > channel.peakRms) channel.peakRms = rms;
+    }
+    channel.rafId = requestAnimationFrame(sampleRms);
+  };
+
+  channel.rafId = requestAnimationFrame(sampleRms);
+  liveChannels.push(channel);
+  startSegmentLoop(channel);
+}
+
+async function startLiveCall() {
+  const key = document.getElementById('apiKey').value.trim();
+  if (!key) {
+    setLiveStatus('err', '⚠ Paste your Groq API key first.');
+    return;
+  }
+  if (liveActive) return;
+
+  liveActive = true;
+  livePaused = false;
+  liveChannels = [];
+  liveAudioCtx = new AudioContext();
+
+  let micOk = false;
+  let sysOk = false;
+
+  // 1. Capture Microphone ("You")
+  if (liveSourceEnabled.you) {
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      attachAudioChannel('you', mic);
+      micOk = true;
+      setSourcePill('srcMic', 'on', 'Mic (You): ON');
+    } catch (err) {
+      console.warn('Mic capture failed:', err);
+      setSourcePill('srcMic', 'err', 'Mic (You): ERR');
+    }
+  } else {
+    setSourcePill('srcMic', 'muted', 'Mic (You): MUTED');
+  }
+
+  // 2. Capture Windows System Loopback Audio ("Other")
+  if (liveSourceEnabled.other) {
+    try {
+      const srcRes = await api.getDesktopAudioSource();
+      if (!srcRes.ok || !srcRes.id) throw new Error(srcRes.error || 'No desktop source');
+
+      const sysRaw = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          mandatory: {
+            chromeMediaSource: 'desktop',
+            chromeMediaSourceId: srcRes.id,
+          },
+        },
+        video: {
+          mandatory: {
+            chromeMediaSource: 'desktop',
+            chromeMediaSourceId: srcRes.id,
+            maxWidth: 1,
+            maxHeight: 1,
+          },
+        },
+      });
+
+      // Stop the dummy video track immediately — we only need audio
+      sysRaw.getVideoTracks().forEach((t) => t.stop());
+      const audioOnlyTracks = sysRaw.getAudioTracks();
+      if (!audioOnlyTracks.length) throw new Error('No system audio track available');
+
+      const sysAudioStream = new MediaStream(audioOnlyTracks);
+      attachAudioChannel('other', sysAudioStream);
+      sysOk = true;
+      setSourcePill('srcSys', 'on', 'System (Other): ON');
+    } catch (err) {
+      console.warn('System audio capture failed:', err);
+      setSourcePill('srcSys', 'err', 'System (Other): OFF');
+    }
+  } else {
+    setSourcePill('srcSys', 'muted', 'System (Other): MUTED');
+  }
+
+  if (!micOk && !sysOk) {
+    stopLiveCall();
+    setLiveStatus('err', '❌ Could not capture microphone or system audio.');
+    return;
+  }
+
+  document.getElementById('liveStartBtn').disabled = true;
+  document.getElementById('liveStartBtn').classList.add('recording');
+  document.getElementById('livePauseBtn').disabled = false;
+  document.getElementById('livePauseBtn').textContent = '⏸ Pause';
+  document.getElementById('liveStopBtn').disabled = false;
+  setDot('rec');
+  // Auto-collapse static setup controls so the live guidance gets maximum screen space
+  toggleSetupPanel(true);
+
+  if (micOk && sysOk) {
+    setLiveStatus('ok', '🎙 Listening to BOTH You (mic) and Other (system audio)…');
+  } else if (micOk) {
+    setLiveStatus('ok', '🎙 Listening to Mic only (system audio unavailable).');
+  } else {
+    setLiveStatus('ok', '🔊 Listening to System audio only (mic unavailable).');
+  }
+}
+
+function togglePauseLiveCall() {
+  if (!liveActive) return;
+  livePaused = !livePaused;
+  const btn = document.getElementById('livePauseBtn');
+  if (livePaused) {
+    btn.textContent = '▶ Resume';
+    setDot('');
+    setLiveStatus('', '⏸ Paused — audio is not being transcribed.');
+  } else {
+    btn.textContent = '⏸ Pause';
+    setDot('rec');
+    setLiveStatus('ok', '🎙 Resumed live transcription…');
+  }
+}
+
+function stopLiveCall() {
+  liveActive = false;
+  livePaused = false;
+
+  for (const ch of liveChannels) {
+    ch.stopped = true;
+    if (ch.timer) clearTimeout(ch.timer);
+    if (ch.rafId) cancelAnimationFrame(ch.rafId);
+    if (ch.recorder && ch.recorder.state !== 'inactive') {
+      try { ch.recorder.stop(); } catch (_) {}
+    }
+    ch.stream.getTracks().forEach((t) => t.stop());
+  }
+  liveChannels = [];
+
+  if (liveAudioCtx) {
+    liveAudioCtx.close().catch(() => {});
+    liveAudioCtx = null;
+  }
+
+  document.getElementById('liveStartBtn').disabled = false;
+  document.getElementById('liveStartBtn').classList.remove('recording');
+  document.getElementById('livePauseBtn').disabled = true;
+  document.getElementById('livePauseBtn').textContent = '⏸ Pause';
+  document.getElementById('liveStopBtn').disabled = true;
+  updateSourcePills();
+  setDot('');
+  setLiveStatus('', 'Stopped. Ready to start a new live session.');
+}
+
+async function clearLiveTranscript() {
+  await api.clearTranscript();
+  if (liveAdviceTimer) clearTimeout(liveAdviceTimer);
+  pendingSnapshot = null;
+  hasRenderedAdvice = false;
+  const banner = document.getElementById('pendingAdviceBanner');
+  if (banner) banner.style.display = 'none';
+  const feed = document.getElementById('liveFeed');
+  feed.innerHTML = '<div class="tx-empty" id="liveEmpty">Live transcript will appear here…</div>';
+  const box = document.getElementById('copilotBox');
+  if (box) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+  }
+}
+
+function applyPendingAdvice() {
+  if (!pendingSnapshot) return;
+  const next = pendingSnapshot;
+  pendingSnapshot = null;
+  const banner = document.getElementById('pendingAdviceBanner');
+  if (banner) banner.style.display = 'none';
+  renderCopilotSnapshot(next);
+  setLiveStatus('ok', `✦ Updated to latest ${next.mode} advice.`);
+}
+
+function scheduleAutoAdvice(source, waitMs = 3200) {
+  if (source !== 'other') return;
+  const autoEl = document.getElementById('autoAssistToggle');
+  if (!autoEl || !autoEl.checked) return;
+  if (liveAdviceTimer) clearTimeout(liveAdviceTimer);
+  const safeWait = Math.max(1500, Math.min(Number(waitMs) || 3200, 8000));
+  if (safeWait >= 5000) {
+    setLiveStatus('', '⏳ Waiting for speaker to finish their thought…');
+  }
+  liveAdviceTimer = setTimeout(() => {
+    runLiveAdvice(false);
+  }, safeWait);
+}
+
+function renderCopilotSnapshot(s) {
+  const box = document.getElementById('copilotBox');
+  if (!box || !s) return;
+  lastSuggestedReply = s.suggestedResponse || '';
+  hasRenderedAdvice = true;
+
+  const factsHtml = (s.extractedFacts && s.extractedFacts.length)
+    ? `<div><div class="copilot-sec-title">Key Facts</div><div class="chip-wrap">${s.extractedFacts.map(f => `<span class="fact-chip">${esc(f)}</span>`).join('')}</div></div>`
+    : '';
+
+  const objHtml = (s.objections && s.objections.length)
+    ? `<div><div class="copilot-sec-title">Objections / Risks</div><div class="chip-wrap">${s.objections.map(o => `<span class="warn-chip">⚠ ${esc(o)}</span>`).join('')}</div></div>`
+    : '';
+
+  const missHtml = (s.missingInfo && s.missingInfo.length)
+    ? `<div><div class="copilot-sec-title">Missing Info to Ask</div><div class="chip-wrap">${s.missingInfo.map(m => `<span class="warn-chip">${esc(m)}</span>`).join('')}</div></div>`
+    : '';
+
+  const replyHtml = s.suggestedResponse
+    ? `<div class="copilot-highlight" style="border-left-color:#3ecf8e;background:rgba(62,207,142,.10);"><div style="display:flex;justify-content:space-between;align-items:center;"><span class="copilot-sec-title" style="color:#7ef0be;">💬 Say This Now</span><button type="button" class="copilot-copy" onclick="copySuggestedReply()">Copy</button></div><div style="font-size:12.5px;font-weight:500;color:#fff;margin-top:2px;">${esc(s.suggestedResponse)}</div></div>`
+    : '';
+
+  const qHtml = s.nextBestQuestion
+    ? `<div class="copilot-highlight"><div class="copilot-sec-title" style="color:#7ec8ff;">🎯 Next Best Question</div><div>${esc(s.nextBestQuestion)}</div></div>`
+    : '';
+
+  const updatedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  box.innerHTML = `
+    <div class="copilot-card">
+      ${replyHtml}
+      ${qHtml}
+      ${s.summary ? `<div style="font-weight:600;color:#fff;font-size:11px;">${esc(s.summary)}</div>` : ''}
+      ${s.intentAndTone ? `<div style="font-size:10.5px;color:rgba(255,255,255,.65);">Tone/Intent: ${esc(s.intentAndTone)}</div>` : ''}
+      ${factsHtml}
+      ${objHtml}
+      ${missHtml}
+      <div style="font-size:9px;color:rgba(255,255,255,.32);text-align:right;font-family:monospace;">Updated ${updatedAt}</div>
+    </div>`;
+  box.style.display = 'block';
+  const liveScroll = document.getElementById('liveScroll');
+  if (liveScroll) liveScroll.scrollTop = 0;
+}
+
+function copySuggestedReply() {
+  if (!lastSuggestedReply) return;
+  navigator.clipboard.writeText(lastSuggestedReply).then(() => {
+    setLiveStatus('ok', '✅ Suggested reply copied to clipboard.');
+  }).catch(() => {});
+}
+
+async function runLiveAdvice(manual = false) {
+  const key = document.getElementById('apiKey').value.trim();
+  if (!key) {
+    if (manual) setLiveStatus('err', '⚠ Paste your Groq API key first.');
+    return;
+  }
+  if (liveAdviceInFlight) return;
+
+  const mode = document.getElementById('copilotModeSelect').value;
+  const model = document.getElementById('modelSelect').value;
+  const contextText = document.getElementById('contextInput').value.trim();
+  const btn = document.getElementById('adviseNowBtn');
+
+  liveAdviceInFlight = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '…';
+  }
+  setDot('thinking');
+
+  try {
+    const res = await api.analyzeLiveConversation({ apiKey: key, mode, model, contextText });
+    if (res && res.ok && res.snapshot) {
+      if (!manual && hasRenderedAdvice) {
+        // Never overwrite mid-read — stage the new suggestion behind a clickable banner
+        pendingSnapshot = res.snapshot;
+        const banner = document.getElementById('pendingAdviceBanner');
+        if (banner) banner.style.display = 'block';
+        setLiveStatus('ok', '✨ New advice ready — click the banner when you finish reading.');
+      } else {
+        pendingSnapshot = null;
+        const banner = document.getElementById('pendingAdviceBanner');
+        if (banner) banner.style.display = 'none';
+        renderCopilotSnapshot(res.snapshot);
+        setLiveStatus('ok', `✦ Live ${mode} advice updated.`);
+      }
+      setDot(liveActive && !livePaused ? 'rec' : 'ok');
+    } else if (manual || (res && res.error)) {
+      setLiveStatus('err', '⚠ ' + ((res && res.error) || 'Could not generate advice.'));
+      setDot(liveActive && !livePaused ? 'rec' : '');
+    }
+  } catch (err) {
+    setLiveStatus('err', '⚠ ' + err.message);
+    setDot(liveActive && !livePaused ? 'rec' : '');
+  } finally {
+    liveAdviceInFlight = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '✦ Advise';
+    }
+  }
 }
 
 setMode('voice');
