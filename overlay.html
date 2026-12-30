@@ -255,6 +255,10 @@
       <option value="Genrative AI engineer">Genrative AI engineer</option>
       <option value="general">General Role</option>
     </select>
+    <select id="modelSelect" title="Select LLM Model">
+      <option value="llama-3.3-70b-versatile">Loading active models...</option>
+    </select>
+    <button class="ib" id="btnFetchModels" title="Fetch live models from Groq" onclick="fetchLiveModels()">🔄</button>
   </div>
 
   <div id="contextRow">
@@ -337,28 +341,114 @@ function setBox(type, msg) {
   b.textContent = msg;
 }
 
+async function fetchLiveModels(silent = false) {
+  const key = document.getElementById('apiKey').value.trim();
+  if (!key) {
+    if (!silent) setBox('err', '⚠ Paste your Groq API key first.');
+    return;
+  }
+  const btn = document.getElementById('btnFetchModels');
+  if (btn) btn.textContent = '⏳';
+
+  try {
+    const res = await ipcRenderer.invoke('get-models', { apiKey: key });
+    if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
+      const select = document.getElementById('modelSelect');
+      const savedModel = localStorage.getItem('groq_model') || select.value;
+      
+      select.innerHTML = '';
+      res.models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        select.appendChild(opt);
+      });
+
+      // Add Custom option
+      const customOpt = document.createElement('option');
+      customOpt.value = '__custom__';
+      customOpt.textContent = '➕ Custom model...';
+      select.appendChild(customOpt);
+
+      if (res.models.includes(savedModel)) {
+        select.value = savedModel;
+      } else {
+        select.value = res.models[0];
+      }
+      
+      localStorage.setItem('groq_model', select.value);
+      ipcRenderer.invoke('update-session', { model: select.value });
+
+      if (!silent) {
+        setBox('ok', `✅ Loaded ${res.models.length} active models from Groq! Selected: ${select.value}`);
+      }
+    } else {
+      if (!silent) {
+        setBox('err', '⚠ Could not fetch models from Groq. Check API key.');
+      }
+    }
+  } catch (err) {
+    console.error('Error fetching live models:', err);
+  } finally {
+    if (btn) btn.textContent = '🔄';
+  }
+}
+
 // Prefill and bind localStorage for API key persistence
 document.addEventListener('DOMContentLoaded', () => {
   const savedKey = localStorage.getItem('groq_api_key') || '';
+  const savedModel = localStorage.getItem('groq_model') || 'llama-3.3-70b-versatile';
   const keyInput = document.getElementById('apiKey');
+  const modelSelect = document.getElementById('modelSelect');
   keyInput.value = savedKey;
 
   // Initialize main process session configs
   ipcRenderer.invoke('update-session', {
     apiKey: savedKey,
     role: document.getElementById('roleSelect').value,
+    model: savedModel,
     contextText: document.getElementById('contextInput').value.trim()
   });
 
-  // Track user edits
+  if (savedKey) {
+    fetchLiveModels(true);
+  }
+
+  // Track user edits with auto-model-fetch debounce
+  let keyTimeout;
   keyInput.addEventListener('input', e => {
     const key = e.target.value.trim();
     localStorage.setItem('groq_api_key', key);
     ipcRenderer.invoke('update-session', { apiKey: key });
+    
+    clearTimeout(keyTimeout);
+    if (key.length > 20) {
+      keyTimeout = setTimeout(() => fetchLiveModels(true), 800);
+    }
   });
 
   document.getElementById('roleSelect').addEventListener('change', e => {
     ipcRenderer.invoke('update-session', { role: e.target.value });
+  });
+
+  modelSelect.addEventListener('change', e => {
+    let model = e.target.value;
+    if (model === '__custom__') {
+      const custom = prompt('Enter custom Groq model ID (e.g. llama-3.3-70b-versatile):');
+      if (custom && custom.trim()) {
+        model = custom.trim();
+        const opt = document.createElement('option');
+        opt.value = model;
+        opt.textContent = model;
+        modelSelect.insertBefore(opt, modelSelect.firstChild);
+        modelSelect.value = model;
+      } else {
+        modelSelect.value = localStorage.getItem('groq_model') || modelSelect.options[0].value;
+        return;
+      }
+    }
+    localStorage.setItem('groq_model', model);
+    ipcRenderer.invoke('update-session', { model });
   });
 
   document.getElementById('contextInput').addEventListener('input', e => {
@@ -497,8 +587,9 @@ function submitType() {
 
 // ── GET ANSWERS FROM CONTROLLER ──
 async function askGroq(question) {
-  const key  = document.getElementById('apiKey').value.trim();
-  const role = document.getElementById('roleSelect').value;
+  const key   = document.getElementById('apiKey').value.trim();
+  const role  = document.getElementById('roleSelect').value;
+  const model = document.getElementById('modelSelect').value;
   const context = document.getElementById('contextInput').value.trim();
 
   const es = document.getElementById('emptyState');
@@ -522,6 +613,7 @@ async function askGroq(question) {
       question,
       apiKey: key,
       role,
+      model,
       contextText: context
     });
 

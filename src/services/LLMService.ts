@@ -84,4 +84,31 @@ export class LLMService {
       throw new Error(error.message || 'Failed to complete request via Groq LLM API.');
     }
   }
+
+  /**
+   * Fetches active chat models available on Groq API for the given API key.
+   */
+  public async getAvailableModels(apiKey: string): Promise<string[]> {
+    if (!apiKey) return [];
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      if (!res.ok) return [];
+      const data: any = await res.json();
+      if (data && Array.isArray(data.data)) {
+        return data.data
+          .filter((m: any) => m.active !== false && !m.id.toLowerCase().includes('whisper'))
+          .map((m: any) => m.id)
+          .sort();
+      }
+      return [];
+    } catch (err) {
+      console.error('LLMService: Failed to fetch models', err);
+      return [];
+    }
+  }
 }

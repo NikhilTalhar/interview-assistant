@@ -47,14 +47,17 @@ export class InterviewController {
    * Register IPC communication bridges for the Electron renderer
    */
   private registerIpcHandlers(): void {
-    // 1. Update basic settings (key, role, target context)
-    ipcMain.handle('update-session', (_event, data: { apiKey?: string; role?: string; contextText?: string }) => {
+    // 1. Update basic settings (key, role, model, target context)
+    ipcMain.handle('update-session', (_event, data: { apiKey?: string; role?: string; model?: string; contextText?: string }) => {
       try {
         if (data.apiKey !== undefined) {
           this.session.updateSettings({ apiKey: data.apiKey });
         }
         if (data.role !== undefined) {
           this.session.updateSettings({ role: data.role });
+        }
+        if (data.model !== undefined) {
+          this.session.updateSettings({ model: data.model });
         }
         if (data.contextText !== undefined) {
           // If the user pasted context, we parse it or set it as Job Description / Resume raw text.
@@ -95,10 +98,10 @@ export class InterviewController {
     });
 
     // 3. Process question and generate structured answer (Voice or Type)
-    ipcMain.handle('get-answer', async (_event, { question, apiKey, role, contextText }: { question: string; apiKey: string; role: string; contextText: string }) => {
+    ipcMain.handle('get-answer', async (_event, { question, apiKey, role, model, contextText }: { question: string; apiKey: string; role: string; model?: string; contextText: string }) => {
       try {
         // Refresh session configs from UI state
-        this.session.updateSettings({ apiKey, role });
+        this.session.updateSettings({ apiKey, role, ...(model ? { model } : {}) });
         this.session.setCurrentQuestion(question);
         if (contextText) {
           this.session.setJobDescription(contextText);
@@ -150,6 +153,16 @@ export class InterviewController {
     ipcMain.handle('clear-session', () => {
       this.session.clearHistory();
       return { ok: true };
+    });
+
+    // 5. Fetch available live models from Groq API
+    ipcMain.handle('get-models', async (_event, { apiKey }: { apiKey: string }) => {
+      try {
+        const models = await this.llmService.getAvailableModels(apiKey);
+        return { ok: true, models };
+      } catch (err: any) {
+        return { ok: false, error: err.message, models: [] };
+      }
     });
   }
 
