@@ -48,12 +48,17 @@ STRICT OUTPUT RULES:
 {
   "summary": "1 concise sentence describing what is happening right now",
   "extractedFacts": ["Budget: ...", "Duration: ...", "short fact chips"],
+  "checklist": [
+    { "label": "Budget", "done": true, "value": "₹1.5L" },
+    { "label": "Travellers", "done": false, "value": "" }
+  ],
   "intentAndTone": "Brief read on the other person's intent, interest, or hesitation",
   "objections": ["Any concern, objection, or risk (empty array if none)"],
   "missingInfo": ["Important missing detail you still need to ask"],
   "nextBestQuestion": "One crisp question to ask right now",
-  "suggestedResponse": "1-2 natural spoken sentences the user can say right now"
+  "suggestedResponse": "1 crisp, natural spoken sentence the user can glance at in 1.5 seconds and say right now"
 }
+- Keep checklist to 4-6 key discovery items relevant to this mode (e.g. Budget, Timeline, Goal, Travellers, Decision Maker).
 - Keep every item short and scannable for someone actively on a live call.
 - Never invent facts that were not in the transcript or context.`;
 }

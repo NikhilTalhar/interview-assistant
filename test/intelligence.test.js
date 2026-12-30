@@ -26,12 +26,15 @@ describe('filterChatModels', () => {
 
 describe('extractJsonObject & parseIntelligenceSnapshot', () => {
   it('extracts JSON wrapped in prose or code fences', () => {
-    const raw = 'Here is the analysis:\n```json\n{"summary":"Buyer wants a 7-day trip","extractedFacts":["Budget: ₹1.5L"],"intentAndTone":"Interested","objections":[],"missingInfo":["Traveller count"],"nextBestQuestion":"How many people are travelling?","suggestedResponse":"That budget works great—how many travellers?"}\n```';
+    const raw = 'Here is the analysis:\n```json\n{"summary":"Buyer wants a 7-day trip","extractedFacts":["Budget: ₹1.5L"],"checklist":[{"label":"Budget","done":true,"value":"₹1.5L"},{"label":"Travellers","done":false,"value":""}],"intentAndTone":"Interested","objections":[],"missingInfo":["Traveller count"],"nextBestQuestion":"How many people are travelling?","suggestedResponse":"That budget works great—how many travellers?"}\n```';
     const snapshot = parseIntelligenceSnapshot(raw, 'sales');
 
     assert.equal(snapshot.mode, 'sales');
     assert.equal(snapshot.summary, 'Buyer wants a 7-day trip');
     assert.deepEqual(snapshot.extractedFacts, ['Budget: ₹1.5L']);
+    assert.equal(snapshot.checklist.length, 2);
+    assert.deepEqual(snapshot.checklist[0], { label: 'Budget', done: true, value: '₹1.5L' });
+    assert.deepEqual(snapshot.checklist[1], { label: 'Travellers', done: false, value: '' });
     assert.deepEqual(snapshot.missingInfo, ['Traveller count']);
     assert.equal(snapshot.nextBestQuestion, 'How many people are travelling?');
   });

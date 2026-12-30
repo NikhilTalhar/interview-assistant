@@ -176,9 +176,10 @@ ipcMain.on('quit',  () => app.quit());
 app.whenReady().then(async () => {
   await requestMicPermission();
   createOverlay();
-  
-  // Initialize the primary App Controller to wire up IPC events
-  new InterviewController();
+
+  // Initialize the primary App Controller with persistent local session storage
+  const sessionsFilePath = path.join(app.getPath('userData'), 'sessions.json');
+  new InterviewController({ sessionsFilePath });
 });
 
 app.on('will-quit',         () => globalShortcut.unregisterAll());

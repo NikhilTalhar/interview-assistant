@@ -15,10 +15,17 @@ export interface LLMResponse {
   diagram?: string | null;
 }
 
+export interface ChecklistItem {
+  label: string;
+  done: boolean;
+  value?: string;
+}
+
 export interface IntelligenceSnapshot {
   mode: string;
   summary: string;
   extractedFacts: string[];
+  checklist?: ChecklistItem[];
   intentAndTone: string;
   objections: string[];
   missingInfo: string[];
@@ -62,6 +69,17 @@ export function extractJsonObject(raw: string): Record<string, any> | null {
 }
 
 export class LLMService {
+  /**
+   * Public chat completion helper with automatic retry if Groq rejects strict json_object validation.
+   */
+  public async getRawCompletion(
+    apiKey: string,
+    messages: Array<{ role: string; content: string }>,
+    options: { model?: string; temperature?: number; maxTokens?: number; jsonMode?: boolean } = {}
+  ): Promise<string> {
+    return this.requestChat(apiKey, messages, options);
+  }
+
   /**
    * Low-level chat completion helper with automatic retry if Groq rejects strict json_object validation.
    */
@@ -244,11 +262,23 @@ export function parseIntelligenceSnapshot(raw: string, mode: string): Intelligen
   const toList = (val: any): string[] =>
     Array.isArray(val) ? val.map((x) => String(x).trim()).filter(Boolean) : [];
 
+  const toChecklist = (val: any): ChecklistItem[] => {
+    if (!Array.isArray(val)) return [];
+    return val
+      .map((item) => ({
+        label: String(item?.label || '').trim(),
+        done: Boolean(item?.done),
+        value: item?.value ? String(item.value).trim() : '',
+      }))
+      .filter((item) => item.label.length > 0);
+  };
+
   if (parsed) {
     return {
       mode,
       summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
       extractedFacts: toList(parsed.extractedFacts),
+      checklist: toChecklist(parsed.checklist),
       intentAndTone: typeof parsed.intentAndTone === 'string' ? parsed.intentAndTone.trim() : '',
       objections: toList(parsed.objections),
       missingInfo: toList(parsed.missingInfo),
@@ -261,6 +291,7 @@ export function parseIntelligenceSnapshot(raw: string, mode: string): Intelligen
     mode,
     summary: raw.trim().slice(0, 280),
     extractedFacts: [],
+    checklist: [],
     intentAndTone: '',
     objections: [],
     missingInfo: [],

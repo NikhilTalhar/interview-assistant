@@ -269,6 +269,35 @@
     font-size:10px; display:flex; align-items:center; gap:4px; color:rgba(255,255,255,.6);
     cursor:pointer; white-space:nowrap;
   }
+  /* HISTORY PANEL */
+  #historyPanel {
+    display:none; padding:8px 10px; gap:7px;
+    flex:1; min-height:0; overflow:hidden; flex-direction:column;
+  }
+  #historySearch {
+    font-family:'Segoe UI',sans-serif; font-size:11px;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12);
+    color:#fff; padding:6px 9px; border-radius:7px; outline:none; width:100%;
+  }
+  #historySearch:focus { border-color:rgba(79,158,255,.55); }
+  #historyScroll {
+    flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding-right:3px;
+  }
+  #historyScroll::-webkit-scrollbar { width:5px; }
+  #historyScroll::-webkit-scrollbar-thumb { background:rgba(79,158,255,.45); border-radius:4px; }
+  .hist-item {
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09);
+    border-radius:8px; padding:8px 10px; cursor:pointer; display:flex; justify-content:space-between;
+    align-items:flex-start; gap:8px; transition:all .15s;
+  }
+  .hist-item:hover { background:rgba(79,158,255,.1); border-color:rgba(79,158,255,.35); }
+  .hist-title { font-size:12px; font-weight:600; color:#fff; margin-bottom:2px; }
+  .hist-meta { font-size:9.5px; color:rgba(255,255,255,.45); font-family:monospace; }
+  .wrap-card {
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.1);
+    border-radius:9px; padding:9px 10px; display:flex; flex-direction:column; gap:7px;
+    font-size:11.5px; line-height:1.45; color:rgba(255,255,255,.9);
+  }
   #typeInput {
     font-family:'Segoe UI',sans-serif; font-size:12px;
     background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1);
@@ -389,9 +418,10 @@
   </div>
 
   <div id="modeRow">
-    <button class="tab active" id="tabVoice" onclick="setMode('voice')">🎙 Voice</button>
-    <button class="tab"        id="tabLive"  onclick="setMode('live')">🎧 Live Call</button>
-    <button class="tab"        id="tabType"  onclick="setMode('type')">⌨ Type</button>
+    <button class="tab active" id="tabVoice"   onclick="setMode('voice')">🎙 Voice</button>
+    <button class="tab"        id="tabLive"    onclick="setMode('live')">🎧 Live</button>
+    <button class="tab"        id="tabType"    onclick="setMode('type')">⌨ Type</button>
+    <button class="tab"        id="tabHistory" onclick="setMode('history')">🗂 History</button>
   </div>
 
   <!-- VOICE PANEL -->
@@ -424,7 +454,8 @@
     <div class="live-sources">
       <button type="button" class="src-pill on" id="srcMic" onclick="toggleSource('you')" title="Click to mute/unmute microphone">Mic (You): READY</button>
       <button type="button" class="src-pill on" id="srcSys" onclick="toggleSource('other')" title="Click to mute/unmute system audio">System (Other): READY</button>
-      <button class="ib" style="margin-left:auto" onclick="clearLiveTranscript()" title="Clear transcript & advice">🗑</button>
+      <button type="button" class="src-pill" id="wrapUpBtn" style="margin-left:auto;border-color:rgba(79,158,255,.4);color:#7ec8ff;" onclick="wrapUpLiveCall()" title="Generate summary, action items & follow-up email draft">✦ Wrap Up</button>
+      <button class="ib" onclick="clearLiveTranscript()" title="Clear transcript & advice">🗑</button>
     </div>
     <div class="copilot-bar">
       <select id="copilotModeSelect" title="Live assistance mode">
@@ -452,6 +483,18 @@
   <div id="typePanel">
     <textarea id="typeInput" placeholder="Type interview question... (Ctrl+Enter to submit)"></textarea>
     <button class="btn btn-ans" onclick="submitType()">Get Answer ↗</button>
+  </div>
+
+  <!-- HISTORY & WRAP-UP PANEL -->
+  <div id="historyPanel">
+    <div style="display:flex;gap:6px;align-items:center;">
+      <input type="text" id="historySearch" placeholder="Search saved calls, summaries, emails..." oninput="loadSessionHistory(this.value)"/>
+      <button class="ib" onclick="loadSessionHistory(document.getElementById('historySearch').value)" title="Refresh">🔄</button>
+    </div>
+    <div id="historyStatus" style="font-size:10px;color:rgba(255,255,255,.45);">Saved locally on your computer. Delete anytime.</div>
+    <div id="historyScroll">
+      <div class="tx-empty">No saved sessions yet. Use <b>✦ Wrap Up</b> after a Live call.</div>
+    </div>
   </div>
 
   <!-- ANSWERS -->
@@ -529,13 +572,19 @@ function toggleSetupPanel(forceCollapsed) {
 
 function setMode(m) {
   const isLive = m === 'live';
-  document.getElementById('voicePanel').style.display = m==='voice' ? 'flex' : 'none';
-  document.getElementById('livePanel').style.display  = isLive      ? 'flex' : 'none';
-  document.getElementById('typePanel').style.display  = m==='type'  ? 'flex' : 'none';
-  document.getElementById('answerFeed').style.display = isLive      ? 'none' : 'flex';
-  document.getElementById('tabVoice').classList.toggle('active', m==='voice');
-  document.getElementById('tabLive').classList.toggle('active',  isLive);
-  document.getElementById('tabType').classList.toggle('active',  m==='type');
+  const isHistory = m === 'history';
+  document.getElementById('voicePanel').style.display   = m==='voice' ? 'flex' : 'none';
+  document.getElementById('livePanel').style.display    = isLive      ? 'flex' : 'none';
+  document.getElementById('typePanel').style.display    = m==='type'  ? 'flex' : 'none';
+  document.getElementById('historyPanel').style.display = isHistory   ? 'flex' : 'none';
+  document.getElementById('answerFeed').style.display   = (isLive || isHistory) ? 'none' : 'flex';
+  document.getElementById('tabVoice').classList.toggle('active',   m==='voice');
+  document.getElementById('tabLive').classList.toggle('active',    isLive);
+  document.getElementById('tabType').classList.toggle('active',    m==='type');
+  document.getElementById('tabHistory').classList.toggle('active', isHistory);
+  if (isHistory) {
+    loadSessionHistory(document.getElementById('historySearch').value);
+  }
 }
 
 function setDot(s) {
@@ -670,6 +719,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey||e.metaKey) && e.key==='Enter') submitType();
+  if (e.key === 'Escape') {
+    const banner = document.getElementById('pendingAdviceBanner');
+    if (banner && banner.style.display !== 'none') {
+      banner.style.display = 'none';
+      pendingSnapshot = null;
+    }
+  }
 });
 
 // ── RECORD using MediaRecorder (built into Electron, no SoX needed) ──
@@ -1291,6 +1347,13 @@ function renderCopilotSnapshot(s) {
   lastSuggestedReply = s.suggestedResponse || '';
   hasRenderedAdvice = true;
 
+  const checklistHtml = (s.checklist && s.checklist.length)
+    ? `<div><div class="copilot-sec-title">Discovery Checklist</div><div class="chip-wrap">${s.checklist.map(c => c.done
+        ? `<span class="fact-chip">☑ ${esc(c.label)}${c.value ? ': ' + esc(c.value) : ''}</span>`
+        : `<span class="warn-chip">☐ ${esc(c.label)}</span>`
+      ).join('')}</div></div>`
+    : '';
+
   const factsHtml = (s.extractedFacts && s.extractedFacts.length)
     ? `<div><div class="copilot-sec-title">Key Facts</div><div class="chip-wrap">${s.extractedFacts.map(f => `<span class="fact-chip">${esc(f)}</span>`).join('')}</div></div>`
     : '';
@@ -1316,6 +1379,7 @@ function renderCopilotSnapshot(s) {
     <div class="copilot-card">
       ${replyHtml}
       ${qHtml}
+      ${checklistHtml}
       ${s.summary ? `<div style="font-weight:600;color:#fff;font-size:11px;">${esc(s.summary)}</div>` : ''}
       ${s.intentAndTone ? `<div style="font-size:10.5px;color:rgba(255,255,255,.65);">Tone/Intent: ${esc(s.intentAndTone)}</div>` : ''}
       ${factsHtml}
@@ -1386,6 +1450,162 @@ async function runLiveAdvice(manual = false) {
       btn.textContent = '✦ Advise';
     }
   }
+}
+
+// ── POST-MEETING WRAP-UP & LOCAL HISTORY (S4) ──
+let activeHistorySession = null;
+
+async function wrapUpLiveCall() {
+  const key = document.getElementById('apiKey').value.trim();
+  if (!key) {
+    setLiveStatus('err', '⚠ Paste your Groq API key first.');
+    return;
+  }
+
+  const btn = document.getElementById('wrapUpBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  setDot('thinking');
+  setLiveStatus('', '⏳ Generating summary, action items & follow-up email…');
+
+  try {
+    const mode = document.getElementById('copilotModeSelect').value;
+    const model = document.getElementById('modelSelect').value;
+    const contextText = document.getElementById('contextInput').value.trim();
+    const res = await api.summarizeAndSaveSession({ apiKey: key, mode, model, contextText });
+
+    if (!res || !res.ok || !res.session) {
+      setLiveStatus('err', '⚠ ' + ((res && res.error) || 'Could not wrap up session.'));
+      setDot(liveActive && !livePaused ? 'rec' : '');
+      return;
+    }
+
+    setLiveStatus('ok', '✅ Saved wrap-up & email draft to History.');
+    setDot(liveActive && !livePaused ? 'rec' : 'ok');
+    activeHistorySession = res.session;
+    setMode('history');
+    renderSessionDetail(res.session);
+  } catch (err) {
+    setLiveStatus('err', '⚠ ' + err.message);
+    setDot(liveActive && !livePaused ? 'rec' : '');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✦ Wrap Up'; }
+  }
+}
+
+async function loadSessionHistory(query = '') {
+  const container = document.getElementById('historyScroll');
+  const statusEl = document.getElementById('historyStatus');
+  if (!container) return;
+
+  try {
+    const res = await api.listSessions(query);
+    const list = (res && res.ok && Array.isArray(res.sessions)) ? res.sessions : [];
+    if (statusEl) {
+      statusEl.textContent = `${list.length} saved session${list.length === 1 ? '' : 's'} (stored locally).`;
+    }
+
+    if (!list.length) {
+      container.innerHTML = '<div class="tx-empty">No saved sessions yet. Use <b>✦ Wrap Up</b> after a Live call.</div>';
+      return;
+    }
+
+    container.innerHTML = list.map((s) => {
+      const when = new Date(s.updatedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const sum = s.wrapUp?.executiveSummary ? `<div style="font-size:10.5px;color:rgba(255,255,255,.6);margin-top:3px;">${esc(s.wrapUp.executiveSummary.slice(0, 95))}${s.wrapUp.executiveSummary.length > 95 ? '…' : ''}</div>` : '';
+      return `
+        <div class="hist-item" onclick="openSavedSession('${esc(s.id)}')">
+          <div style="min-width:0;flex:1;">
+            <div class="hist-title">${esc(s.title)}</div>
+            <div class="hist-meta">${esc(s.mode.toUpperCase())} • ${when} • ${s.transcript.length} lines</div>
+            ${sum}
+          </div>
+          <button type="button" class="ib" title="Delete session" onclick="event.stopPropagation(); deleteSavedSession('${esc(s.id)}')">🗑</button>
+        </div>`;
+    }).join('');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = '⚠ Failed to load history: ' + err.message;
+  }
+}
+
+async function openSavedSession(id) {
+  const res = await api.getSession(id);
+  if (res && res.ok && res.session) {
+    activeHistorySession = res.session;
+    renderSessionDetail(res.session);
+  }
+}
+
+function renderSessionDetail(s) {
+  const container = document.getElementById('historyScroll');
+  if (!container || !s) return;
+  const w = s.wrapUp;
+
+  const emailHtml = (w && w.followUpEmail && (w.followUpEmail.subject || w.followUpEmail.body))
+    ? `<div class="copilot-highlight" style="border-left-color:#3ecf8e;background:rgba(62,207,142,.08);">
+         <div style="display:flex;justify-content:space-between;align-items:center;">
+           <span class="copilot-sec-title" style="color:#7ef0be;">📧 Follow-Up Email Draft</span>
+           <button type="button" class="copilot-copy" onclick="copyActiveEmail()">Copy Email</button>
+         </div>
+         <div style="font-weight:600;color:#fff;margin-top:2px;">Subject: ${esc(w.followUpEmail.subject)}</div>
+         <div style="white-space:pre-wrap;margin-top:4px;font-size:11px;color:rgba(255,255,255,.88);">${esc(w.followUpEmail.body)}</div>
+       </div>`
+    : '';
+
+  const actionsHtml = (w && w.actionItems && w.actionItems.length)
+    ? `<div><div class="copilot-sec-title">Action Items</div>${w.actionItems.map(a => `<div style="font-size:11px;margin-top:2px;">☐ ${esc(a.task)} <span style="color:rgba(255,255,255,.45);">${esc([a.owner, a.due].filter(Boolean).join(' • '))}</span></div>`).join('')}</div>`
+    : '';
+
+  const commitHtml = (w && w.commitments && w.commitments.length)
+    ? `<div><div class="copilot-sec-title">Commitments</div><div class="chip-wrap">${w.commitments.map(c => `<span class="fact-chip">${esc(c)}</span>`).join('')}</div></div>`
+    : '';
+
+  const kpHtml = (w && w.keyPoints && w.keyPoints.length)
+    ? `<div><div class="copilot-sec-title">Key Points</div><div class="chip-wrap">${w.keyPoints.map(k => `<span class="warn-chip">${esc(k)}</span>`).join('')}</div></div>`
+    : '';
+
+  container.innerHTML = `
+    <div style="display:flex;gap:6px;align-items:center;">
+      <button type="button" class="copilot-copy" onclick="loadSessionHistory(document.getElementById('historySearch').value)">← Back</button>
+      <button type="button" class="copilot-copy" onclick="copyActiveMarkdown('${esc(s.id)}')">Copy Markdown</button>
+      <button type="button" class="copilot-copy" style="margin-left:auto;color:#f87171;border-color:rgba(248,113,113,.35);" onclick="deleteSavedSession('${esc(s.id)}')">Delete</button>
+    </div>
+    <div class="wrap-card">
+      <div style="font-size:13px;font-weight:700;color:#fff;">${esc(s.title)}</div>
+      <div class="hist-meta">${esc(s.mode.toUpperCase())} • ${new Date(s.updatedAt).toLocaleString()}</div>
+      ${emailHtml}
+      ${w && w.executiveSummary ? `<div><div class="copilot-sec-title">Summary</div><div>${esc(w.executiveSummary)}</div></div>` : ''}
+      ${actionsHtml}
+      ${commitHtml}
+      ${kpHtml}
+    </div>`;
+  container.scrollTop = 0;
+}
+
+function copyActiveEmail() {
+  const e = activeHistorySession?.wrapUp?.followUpEmail;
+  if (!e) return;
+  navigator.clipboard.writeText(`Subject: ${e.subject}\n\n${e.body}`).then(() => {
+    const statusEl = document.getElementById('historyStatus');
+    if (statusEl) statusEl.textContent = '✅ Email draft copied to clipboard.';
+  }).catch(() => {});
+}
+
+async function copyActiveMarkdown(id) {
+  const res = await api.exportSessionMarkdown(id);
+  if (res && res.ok && res.markdown) {
+    navigator.clipboard.writeText(res.markdown).then(() => {
+      const statusEl = document.getElementById('historyStatus');
+      if (statusEl) statusEl.textContent = '✅ Markdown notes copied to clipboard.';
+    }).catch(() => {});
+  }
+}
+
+async function deleteSavedSession(id) {
+  await api.deleteSession(id);
+  if (activeHistorySession && activeHistorySession.id === id) {
+    activeHistorySession = null;
+  }
+  loadSessionHistory(document.getElementById('historySearch').value);
 }
 
 setMode('voice');

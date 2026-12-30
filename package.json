@@ -1,7 +1,7 @@
 {
   "name": "interview-assistant",
-  "version": "3.0.0",
-  "description": "Floating interview assistant overlay",
+  "version": "4.0.0",
+  "description": "Private AI Personal & Live Conversation Assistant overlay",
   "main": "dist/app/main.js",
   "scripts": {
     "build": "tsc",

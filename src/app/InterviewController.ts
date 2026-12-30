@@ -11,6 +11,8 @@ import { TranscriptEngine, SpeakerSource } from '../audio/TranscriptEngine';
 import { SlidingWindowRateLimiter, parseRetryAfterMs } from '../audio/RateLimiter';
 import { getTurnWaitMs } from '../audio/TurnDetector';
 import { buildIntelligencePrompt, normalizeCopilotMode } from '../core/IntelligencePrompts';
+import { SessionStore, formatSessionMarkdown } from '../core/SessionStore';
+import { SummaryService } from '../services/SummaryService';
 
 // Import providers
 import { AudioProvider } from '../providers/AudioProvider';
@@ -28,9 +30,11 @@ export class InterviewController {
   private speechService: SpeechService;
   private transcriptEngine: TranscriptEngine;
   private whisperLimiter: SlidingWindowRateLimiter;
+  private sessionStore: SessionStore;
+  private summaryService: SummaryService;
   private liveChunkSeq = 0;
 
-  constructor() {
+  constructor(options: { sessionsFilePath?: string } = {}) {
     this.session = new InterviewSession();
     this.contextManager = new ContextManager();
     this.promptBuilder = new PromptBuilder();
@@ -38,6 +42,10 @@ export class InterviewController {
     this.speechService = new SpeechService();
     this.transcriptEngine = new TranscriptEngine({ mergeWindowMs: 12_000 });
     this.whisperLimiter = new SlidingWindowRateLimiter({ maxRequests: 9, windowMs: 60_000 });
+    this.sessionStore = new SessionStore(
+      options.sessionsFilePath || path.join(os.tmpdir(), 'interview-assistant-sessions.json')
+    );
+    this.summaryService = new SummaryService(this.llmService);
 
     this.initProviders();
     this.registerIpcHandlers();
@@ -305,7 +313,77 @@ export class InterviewController {
       return { ok: true };
     });
 
-    // 5. Fetch available live models from Groq API
+    // 5. Post-meeting wrap-up & local session history (S4)
+    ipcMain.handle(
+      'sessions:summarize-and-save',
+      async (
+        _event,
+        payload: { apiKey: string; mode: string; model?: string; contextText?: string }
+      ) => {
+        try {
+          if (!payload.apiKey) {
+            return { ok: false, error: 'Groq API Key is not set.' };
+          }
+          const entries = this.transcriptEngine.getEntries();
+          if (!entries.length) {
+            return { ok: false, error: 'No conversation transcript to wrap up yet.' };
+          }
+
+          const mode = normalizeCopilotMode(payload.mode);
+          const model = payload.model || this.session.settings.model;
+          const extraContext = (payload.contextText ?? this.session.jobDescription ?? '').trim();
+          const transcriptText = this.transcriptEngine.formatForContext(120);
+
+          this.session.updateSettings({ apiKey: payload.apiKey, model });
+
+          const wrapUp = await this.summaryService.generateWrapUp(
+            payload.apiKey,
+            transcriptText,
+            mode,
+            extraContext,
+            { model }
+          );
+
+          const now = Date.now();
+          const saved = this.sessionStore.save({
+            id: `sess_${now}`,
+            createdAt: now,
+            updatedAt: now,
+            mode,
+            title: wrapUp.title,
+            transcript: entries,
+            wrapUp,
+          });
+
+          return { ok: true, session: saved };
+        } catch (err: any) {
+          console.error('Session wrap-up error:', err);
+          return { ok: false, error: err?.message || 'Failed to generate wrap-up.' };
+        }
+      }
+    );
+
+    ipcMain.handle('sessions:list', (_event, query?: string) => ({
+      ok: true,
+      sessions: this.sessionStore.list(query),
+    }));
+
+    ipcMain.handle('sessions:get', (_event, id: string) => ({
+      ok: true,
+      session: this.sessionStore.get(id),
+    }));
+
+    ipcMain.handle('sessions:delete', (_event, id: string) => ({
+      ok: this.sessionStore.delete(id),
+    }));
+
+    ipcMain.handle('sessions:export-markdown', (_event, id: string) => {
+      const record = this.sessionStore.get(id);
+      if (!record) return { ok: false, error: 'Session not found.' };
+      return { ok: true, markdown: formatSessionMarkdown(record) };
+    });
+
+    // 6. Fetch available live models from Groq API
     ipcMain.handle('get-models', async (_event, { apiKey }: { apiKey: string }) => {
       try {
         const models = await this.llmService.getAvailableModels(apiKey);

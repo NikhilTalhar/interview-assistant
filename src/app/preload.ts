@@ -17,15 +17,47 @@ export interface TranscriptEntryPayload {
   durationMs: number;
 }
 
+export interface ChecklistItemPayload {
+  label: string;
+  done: boolean;
+  value?: string;
+}
+
 export interface IntelligenceSnapshotPayload {
   mode: string;
   summary: string;
   extractedFacts: string[];
+  checklist?: ChecklistItemPayload[];
   intentAndTone: string;
   objections: string[];
   missingInfo: string[];
   nextBestQuestion: string;
   suggestedResponse: string;
+}
+
+export interface ActionItemPayload {
+  task: string;
+  owner: string;
+  due: string;
+}
+
+export interface MeetingWrapUpPayload {
+  title: string;
+  executiveSummary: string;
+  keyPoints: string[];
+  actionItems: ActionItemPayload[];
+  commitments: string[];
+  followUpEmail: { subject: string; body: string };
+}
+
+export interface SavedSessionPayload {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  mode: string;
+  title: string;
+  transcript: TranscriptEntryPayload[];
+  wrapUp: MeetingWrapUpPayload | null;
 }
 
 export interface AssistantAPI {
@@ -80,6 +112,16 @@ export interface AssistantAPI {
   getModels: (payload: {
     apiKey: string;
   }) => Promise<{ ok: boolean; models: string[]; error?: string }>;
+  summarizeAndSaveSession: (payload: {
+    apiKey: string;
+    mode: string;
+    model?: string;
+    contextText?: string;
+  }) => Promise<{ ok: boolean; session?: SavedSessionPayload; error?: string }>;
+  listSessions: (query?: string) => Promise<{ ok: boolean; sessions: SavedSessionPayload[] }>;
+  getSession: (id: string) => Promise<{ ok: boolean; session: SavedSessionPayload | null }>;
+  deleteSession: (id: string) => Promise<{ ok: boolean }>;
+  exportSessionMarkdown: (id: string) => Promise<{ ok: boolean; markdown?: string; error?: string }>;
   clearSession: () => Promise<{ ok: boolean }>;
   getPrivacyStatus: () => Promise<PrivacyStatusPayload>;
   setPrivacyEnabled: (enabled: boolean) => Promise<PrivacyStatusPayload>;
@@ -101,6 +143,11 @@ const api: AssistantAPI = {
   clearTranscript: () => ipcRenderer.invoke('transcript:clear'),
   getAnswer: (payload) => ipcRenderer.invoke('get-answer', payload),
   getModels: (payload) => ipcRenderer.invoke('get-models', payload),
+  summarizeAndSaveSession: (payload) => ipcRenderer.invoke('sessions:summarize-and-save', payload),
+  listSessions: (query) => ipcRenderer.invoke('sessions:list', query),
+  getSession: (id) => ipcRenderer.invoke('sessions:get', id),
+  deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
+  exportSessionMarkdown: (id) => ipcRenderer.invoke('sessions:export-markdown', id),
   clearSession: () => ipcRenderer.invoke('clear-session'),
   getPrivacyStatus: () => ipcRenderer.invoke('privacy:get-status'),
   setPrivacyEnabled: (enabled) => ipcRenderer.invoke('privacy:set-enabled', enabled),
