@@ -44,6 +44,19 @@
     transition:all .15s; -webkit-app-region:no-drag;
   }
   .ib:hover { background:rgba(255,255,255,.13); color:#fff; }
+  .privacy-pill {
+    font-size:10px; font-weight:600; padding:3px 7px; border-radius:999px;
+    border:1px solid rgba(62,207,142,.35); background:rgba(62,207,142,.12);
+    color:#3ecf8e; cursor:pointer; display:flex; align-items:center; gap:4px;
+    transition:all .15s; -webkit-app-region:no-drag; white-space:nowrap;
+  }
+  .privacy-pill:hover { filter:brightness(1.15); }
+  .privacy-pill.off {
+    border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.12); color:#fbbf24;
+  }
+  .privacy-pill.warn {
+    border-color:rgba(248,113,113,.45); background:rgba(248,113,113,.14); color:#f87171;
+  }
 
   /* KEY ROW */
   #keyRow {
@@ -231,8 +244,9 @@
       </div>
     </div>
     <div class="tb-btns">
-      <button class="ib" onclick="ipcRenderer.send('resize',48)" title="Minimize">—</button>
-      <button class="ib" onclick="ipcRenderer.send('close')" title="Hide">✕</button>
+      <button class="privacy-pill" id="privacyBtn" onclick="togglePrivacy()" title="Toggle screen-share privacy (Ctrl+Shift+P)">🛡 Private</button>
+      <button class="ib" onclick="window.assistantAPI.resize(48)" title="Minimize">—</button>
+      <button class="ib" onclick="window.assistantAPI.close()" title="Hide">✕</button>
     </div>
   </div>
 
@@ -307,12 +321,13 @@
   <div id="tips">
     <span><kbd>Ctrl+Shift+Space</kbd> show/hide</span>
     <span><kbd>Ctrl+Shift+M</kbd> minimize</span>
+    <span><kbd>Ctrl+Shift+P</kbd> privacy</span>
     <span><kbd>Ctrl+Enter</kbd> submit</span>
   </div>
 </div>
 
 <script>
-const { ipcRenderer, shell } = require('electron');
+const api = window.assistantAPI;
 
 let mediaRecorder = null;
 let audioChunks   = [];
@@ -321,7 +336,41 @@ let audioBlob     = null;
 let ansCount      = 0;
 let micStream     = null;
 
-function openLink() { shell.openExternal('https://console.groq.com/keys'); }
+function openLink() { api.openExternal('https://console.groq.com/keys'); }
+
+function renderPrivacyStatus(status) {
+  const btn = document.getElementById('privacyBtn');
+  if (!btn || !status) return;
+  btn.classList.remove('off', 'warn');
+  if (status.warning || !status.supported) {
+    btn.classList.add('warn');
+    btn.textContent = '⚠ Unverified';
+    btn.title = status.warning || 'Screen-share protection could not be verified.';
+  } else if (status.enabled) {
+    btn.textContent = '🛡 Private';
+    btn.title = 'Hidden from supported screen-capture tools (Ctrl+Shift+P to toggle)';
+  } else {
+    btn.classList.add('off');
+    btn.textContent = '👁 Visible';
+    btn.title = 'Visible in screen sharing! Click or press Ctrl+Shift+P to protect.';
+  }
+}
+
+async function togglePrivacy() {
+  try {
+    const status = await api.togglePrivacy();
+    renderPrivacyStatus(status);
+    if (status.warning) {
+      setBox('err', '⚠ ' + status.warning);
+    } else if (status.enabled) {
+      setBox('ok', '🛡 Privacy ON — hidden from supported Windows screen capture.');
+    } else {
+      setBox('info', '👁 Privacy OFF — assistant may be visible during screen sharing.');
+    }
+  } catch (err) {
+    setBox('err', '⚠ Failed to toggle privacy: ' + err.message);
+  }
+}
 
 function setMode(m) {
   document.getElementById('voicePanel').style.display = m==='voice' ? 'flex' : 'none';
@@ -351,7 +400,7 @@ async function fetchLiveModels(silent = false) {
   if (btn) btn.textContent = '⏳';
 
   try {
-    const res = await ipcRenderer.invoke('get-models', { apiKey: key });
+    const res = await api.getModels({ apiKey: key });
     if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
       const select = document.getElementById('modelSelect');
       const savedModel = localStorage.getItem('groq_model') || select.value;
@@ -377,7 +426,7 @@ async function fetchLiveModels(silent = false) {
       }
       
       localStorage.setItem('groq_model', select.value);
-      ipcRenderer.invoke('update-session', { model: select.value });
+      api.updateSession({ model: select.value });
 
       if (!silent) {
         setBox('ok', `✅ Loaded ${res.models.length} active models from Groq! Selected: ${select.value}`);
@@ -402,8 +451,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const modelSelect = document.getElementById('modelSelect');
   keyInput.value = savedKey;
 
+  // Initialize privacy badge & subscribe to hotkey updates
+  api.getPrivacyStatus().then(renderPrivacyStatus).catch(err => console.error('Privacy status error:', err));
+  api.onPrivacyChanged(renderPrivacyStatus);
+
   // Initialize main process session configs
-  ipcRenderer.invoke('update-session', {
+  api.updateSession({
     apiKey: savedKey,
     role: document.getElementById('roleSelect').value,
     model: savedModel,
@@ -419,7 +472,7 @@ document.addEventListener('DOMContentLoaded', () => {
   keyInput.addEventListener('input', e => {
     const key = e.target.value.trim();
     localStorage.setItem('groq_api_key', key);
-    ipcRenderer.invoke('update-session', { apiKey: key });
+    api.updateSession({ apiKey: key });
     
     clearTimeout(keyTimeout);
     if (key.length > 20) {
@@ -428,7 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.getElementById('roleSelect').addEventListener('change', e => {
-    ipcRenderer.invoke('update-session', { role: e.target.value });
+    api.updateSession({ role: e.target.value });
   });
 
   modelSelect.addEventListener('change', e => {
@@ -448,11 +501,11 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     localStorage.setItem('groq_model', model);
-    ipcRenderer.invoke('update-session', { model });
+    api.updateSession({ model });
   });
 
   document.getElementById('contextInput').addEventListener('input', e => {
-    ipcRenderer.invoke('update-session', { contextText: e.target.value.trim() });
+    api.updateSession({ contextText: e.target.value.trim() });
   });
 });
 
@@ -549,11 +602,11 @@ async function processAudio() {
 
   try {
     const arrayBuffer = await audioBlob.arrayBuffer();
-    const saveResult  = await ipcRenderer.invoke('save-audio', { arrayBuffer });
+    const saveResult  = await api.saveAudio(arrayBuffer);
 
     if (!saveResult.ok) throw new Error('Save failed: ' + saveResult.error);
 
-    const txResult = await ipcRenderer.invoke('transcribe-audio', {
+    const txResult = await api.transcribeAudio({
       filePath: saveResult.filePath,
       apiKey:   key,
     });
@@ -609,7 +662,7 @@ async function askGroq(question) {
   feed.insertBefore(loadCard, feed.firstChild);
 
   try {
-    const res = await ipcRenderer.invoke('get-answer', {
+    const res = await api.getAnswer({
       question,
       apiKey: key,
       role,
@@ -657,7 +710,7 @@ async function askGroq(question) {
     }
 
     setDot('ok');
-    ipcRenderer.send('resize', Math.min(document.body.scrollHeight + 20, 700));
+    api.resize(Math.min(document.body.scrollHeight + 20, 700));
 
   } catch(err) {
     const errCard = document.createElement('div');

@@ -5,6 +5,7 @@
   "main": "dist/app/main.js",
   "scripts": {
     "build": "tsc",
+    "test": "npm run build && node --test test/*.test.js",
     "start": "npm run build && electron ."
   },
   "dependencies": {
