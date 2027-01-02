@@ -1,4 +1,4 @@
-import { ipcMain, dialog, shell } from 'electron';
+import { ipcMain, dialog, shell, BrowserWindow } from 'electron';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -18,6 +18,10 @@ import { MemoryStore, MemoryFact } from '../core/MemoryStore';
 import { ActionGate, ActionTier, ProposedAction } from '../core/ActionGate';
 import { buildIcsContent, buildMailtoUrl } from '../services/CalendarService';
 import { WebResearchService } from '../services/WebResearchService';
+import { BackgroundJobQueue } from '../core/BackgroundJobQueue';
+import { ToolRegistry, compressDealCard } from '../core/ToolRegistry';
+import { AgentService } from '../services/AgentService';
+import { McpManager } from '../mcp/McpManager';
 
 // Import providers
 import { AudioProvider } from '../providers/AudioProvider';
@@ -41,11 +45,18 @@ export class InterviewController {
   private memoryStore: MemoryStore;
   private actionGate: ActionGate;
   private webResearch: WebResearchService;
+  private jobQueue: BackgroundJobQueue;
+  private toolRegistry: ToolRegistry;
+  private mcpManager: McpManager;
+  private agentService: AgentService;
+  private activeSessionId: string;
+  private dealCardContext = '';
   private readonly dataDir: string;
   private liveChunkSeq = 0;
 
   constructor(options: { dataDir?: string; sessionsFilePath?: string } = {}) {
     this.dataDir = options.dataDir || os.tmpdir();
+    this.activeSessionId = `live_${Date.now()}`;
     this.session = new InterviewSession();
     this.contextManager = new ContextManager();
     this.promptBuilder = new PromptBuilder();
@@ -61,9 +72,171 @@ export class InterviewController {
     this.memoryStore = new MemoryStore(path.join(this.dataDir, 'memory.json'));
     this.actionGate = new ActionGate();
     this.webResearch = new WebResearchService();
+    this.jobQueue = new BackgroundJobQueue((jobs) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) {
+          win.webContents.send('jobs:updated', {
+            jobs,
+            activeSessionId: this.activeSessionId,
+            summary: this.jobQueue.getSummaryForSession(this.activeSessionId),
+          });
+        }
+      }
+    });
+    this.toolRegistry = new ToolRegistry();
+    this.initAgentTools();
+    this.mcpManager = new McpManager(path.join(this.dataDir, 'mcp-servers.json'), this.toolRegistry);
+    this.agentService = new AgentService(this.llmService, this.toolRegistry);
 
     this.initProviders();
     this.registerIpcHandlers();
+    void this.mcpManager.syncEnabledServers();
+  }
+
+  private initAgentTools(): void {
+    this.toolRegistry.register({
+      name: 'search_kb',
+      description: 'Search the local Knowledge Base and objection battlecards for product, pricing, or policy facts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Search query keywords' },
+        },
+        required: ['query'],
+      },
+      execute: async (args) => {
+        const block = this.knowledgeBase.buildContextBlock(String(args.query || ''));
+        return block || 'No matching knowledge base documents or battlecards found.';
+      },
+    });
+
+    this.toolRegistry.register({
+      name: 'remember_fact',
+      description: 'Save a durable personal preference, goal, or contact fact into local MemoryStore.',
+      parameters: {
+        type: 'object',
+        properties: {
+          fact: { type: 'string', description: 'The fact to remember' },
+          category: {
+            type: 'string',
+            description: 'Category of fact',
+            enum: ['preference', 'contact', 'goal', 'project', 'general'],
+          },
+        },
+        required: ['fact'],
+      },
+      execute: async (args) => {
+        const saved = this.memoryStore.addFact(String(args.fact || ''), args.category || 'general');
+        return `Saved memory fact (${saved.category}): "${saved.fact}"`;
+      },
+    });
+
+    this.toolRegistry.register({
+      name: 'web_research',
+      description: 'Crawl a public HTTP/HTTPS webpage and extract fact-grounded text snippets.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'Public http:// or https:// URL' },
+          question: { type: 'string', description: 'Specific question to look up on the page' },
+        },
+        required: ['url'],
+      },
+      execute: async (args) => {
+        const digest = await this.webResearch.crawlAndExtract(
+          String(args.url || ''),
+          String(args.question || '')
+        );
+        return JSON.stringify({
+          url: digest.url,
+          title: digest.title,
+          fetchedAt: digest.fetchedAt,
+          snippets: digest.snippets,
+          excerpt: digest.text.slice(0, 2500),
+        });
+      },
+    });
+
+    this.toolRegistry.register({
+      name: 'get_recent_sessions',
+      description: 'Search past saved call summaries and transcripts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Optional search keyword' },
+        },
+      },
+      execute: async (args) => {
+        const list = this.sessionStore.list(String(args.query || '')).slice(0, 5);
+        if (!list.length) return 'No matching saved sessions found.';
+        return JSON.stringify(
+          list.map((s) => ({
+            id: s.id,
+            title: s.title,
+            mode: s.mode,
+            summary: s.wrapUp?.executiveSummary || '',
+          }))
+        );
+      },
+    });
+
+    this.toolRegistry.register({
+      name: 'propose_email_draft',
+      description: 'Queue a follow-up email draft in the Approval Gate for the user to review and approve.',
+      parameters: {
+        type: 'object',
+        properties: {
+          to: { type: 'string', description: 'Recipient email if known, else empty' },
+          subject: { type: 'string', description: 'Email subject' },
+          body: { type: 'string', description: 'Email body' },
+        },
+        required: ['subject', 'body'],
+      },
+      execute: async (args) => {
+        const action = this.actionGate.propose({
+          tier: 2,
+          kind: 'open_email_draft',
+          title: `Email Draft: ${String(args.subject || 'Follow-Up')}`,
+          preview: String(args.body || '').slice(0, 180),
+          payload: {
+            to: String(args.to || ''),
+            subject: String(args.subject || ''),
+            body: String(args.body || ''),
+          },
+        });
+        return `Queued email draft (id: ${action.id}) in Approve tab. User must approve before opening.`;
+      },
+    });
+
+    this.toolRegistry.register({
+      name: 'propose_calendar_event',
+      description: 'Queue a calendar invite (.ics) in the Approval Gate for the user to approve.',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Meeting title' },
+          description: { type: 'string', description: 'Agenda or notes' },
+          startIso: { type: 'string', description: 'ISO 8601 start timestamp' },
+          durationMinutes: { type: 'number', description: 'Duration in minutes' },
+        },
+        required: ['title', 'startIso'],
+      },
+      execute: async (args) => {
+        const action = this.actionGate.propose({
+          tier: 1,
+          kind: 'export_calendar_ics',
+          title: `Calendar: ${String(args.title || 'Follow-Up')}`,
+          preview: `Starts ${String(args.startIso)} (${Number(args.durationMinutes || 30)}m)`,
+          payload: {
+            title: String(args.title || 'Follow-Up'),
+            description: String(args.description || ''),
+            startIso: String(args.startIso),
+            durationMinutes: Number(args.durationMinutes || 30),
+          },
+        });
+        return `Queued calendar invite (id: ${action.id}) in Approve tab.`;
+      },
+    });
   }
 
   /**
@@ -188,7 +361,8 @@ export class InterviewController {
     ipcMain.handle('clear-session', () => {
       this.session.clearHistory();
       this.transcriptEngine.clear();
-      return { ok: true };
+      this.activeSessionId = `live_${Date.now()}`;
+      return { ok: true, activeSessionId: this.activeSessionId };
     });
 
     // 4b. Rolling live transcript ingestion (dual audio: You / Other)
@@ -299,7 +473,7 @@ export class InterviewController {
           const manualContext = (payload.contextText ?? this.session.jobDescription ?? '').trim();
           const profileContext = this.memoryStore.buildProfileContext();
           const kbContext = this.knowledgeBase.buildContextBlock(transcriptText);
-          const extraContext = [profileContext, kbContext, manualContext].filter(Boolean).join('\n\n');
+          const extraContext = [profileContext, this.dealCardContext, kbContext, manualContext].filter(Boolean).join('\n\n');
 
           this.session.updateSettings({ apiKey: payload.apiKey, model });
 
@@ -328,7 +502,8 @@ export class InterviewController {
     ipcMain.handle('transcript:clear', () => {
       this.transcriptEngine.clear();
       this.session.setAudioTranscript('');
-      return { ok: true };
+      this.activeSessionId = `live_${Date.now()}`;
+      return { ok: true, activeSessionId: this.activeSessionId };
     });
 
     // 5. Post-meeting wrap-up & local session history (S4)
@@ -353,7 +528,7 @@ export class InterviewController {
           const transcriptText = this.transcriptEngine.formatForContext(120);
           const profileContext = this.memoryStore.buildProfileContext();
           const kbContext = this.knowledgeBase.buildContextBlock(transcriptText);
-          const extraContext = [profileContext, kbContext, manualContext].filter(Boolean).join('\n\n');
+          const extraContext = [profileContext, this.dealCardContext, kbContext, manualContext].filter(Boolean).join('\n\n');
 
           this.session.updateSettings({ apiKey: payload.apiKey, model });
 
@@ -553,7 +728,76 @@ export class InterviewController {
       }
     );
 
-    // 10. Fetch available live models from Groq API
+    // 10. R3.1 & R3.2 — Agentic Task Runner + Session-Scoped Background Jobs + CRM Deal Card
+    ipcMain.handle(
+      'agent:run',
+      (_e, payload: { apiKey: string; prompt: string; model?: string }) => {
+        if (!payload.apiKey) {
+          return { ok: false, error: 'Groq API Key is not set.' };
+        }
+        if (!payload.prompt || !payload.prompt.trim()) {
+          return { ok: false, error: 'Enter a task or command.' };
+        }
+
+        const capturedSessionId = this.activeSessionId;
+        const job = this.jobQueue.enqueue(
+          capturedSessionId,
+          payload.prompt.trim().slice(0, 48),
+          async () => {
+            return this.agentService.runTask(payload.apiKey, payload.prompt, {
+              model: payload.model || this.session.settings.model,
+              profileContext: this.memoryStore.buildProfileContext(),
+              liveTranscript: this.transcriptEngine.formatForContext(20),
+              maxSteps: 5,
+            });
+          }
+        );
+
+        return { ok: true, job };
+      }
+    );
+
+    ipcMain.handle('jobs:list', () => ({
+      ok: true,
+      jobs: this.jobQueue.list(),
+      activeSessionId: this.activeSessionId,
+      summary: this.jobQueue.getSummaryForSession(this.activeSessionId),
+    }));
+
+    ipcMain.handle('crm:set-deal-card', (_e, input: {
+      company?: string;
+      contact?: string;
+      stage?: string;
+      budget?: string;
+      painPoints?: string;
+      notes?: string;
+    }) => {
+      this.dealCardContext = compressDealCard(input || {});
+      return { ok: true, dealCard: this.dealCardContext };
+    });
+
+    // 10b. R3.3 — Agnostic MCP Connector (Jira, Teams, Slack, HubSpot, custom endpoints)
+    ipcMain.handle('mcp:list', () => ({
+      ok: true,
+      servers: this.mcpManager.listServers(),
+      registeredTools: this.toolRegistry.listNames(),
+    }));
+    ipcMain.handle('mcp:connect', async (_e, input: { name: string; url: string; authHeader?: string }) => {
+      try {
+        const server = await this.mcpManager.connectServer(input);
+        return { ok: true, server, registeredTools: this.toolRegistry.listNames() };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Failed to connect MCP server.' };
+      }
+    });
+    ipcMain.handle('mcp:disconnect', (_e, id: string) => ({
+      ok: this.mcpManager.disconnectServer(id),
+    }));
+    ipcMain.handle('mcp:delete', (_e, id: string) => ({
+      ok: this.mcpManager.deleteServer(id),
+    }));
+
+    // 11. Fetch available live models from Groq API
     ipcMain.handle('get-models', async (_event, { apiKey }: { apiKey: string }) => {
       try {
         const models = await this.llmService.getAvailableModels(apiKey);

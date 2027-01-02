@@ -1,6 +1,6 @@
 {
   "name": "interview-assistant",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Private AI Personal & Live Conversation Assistant overlay",
   "main": "dist/app/main.js",
   "scripts": {

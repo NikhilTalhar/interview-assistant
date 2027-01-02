@@ -148,6 +148,35 @@ export interface AssistantAPI {
     answer?: string;
     error?: string;
   }>;
+  runAgentTask: (payload: { apiKey: string; prompt: string; model?: string }) => Promise<{
+    ok: boolean;
+    job?: any;
+    error?: string;
+  }>;
+  listBackgroundJobs: () => Promise<{
+    ok: boolean;
+    jobs: any[];
+    activeSessionId: string;
+    summary: { running: number; readyInActiveSession: number; readyInOtherSessions: number };
+  }>;
+  setCrmDealCard: (input: {
+    company?: string;
+    contact?: string;
+    stage?: string;
+    budget?: string;
+    painPoints?: string;
+    notes?: string;
+  }) => Promise<{ ok: boolean; dealCard: string }>;
+  mcpList: () => Promise<{ ok: boolean; servers: any[]; registeredTools: string[] }>;
+  mcpConnect: (input: { name: string; url: string; authHeader?: string }) => Promise<{
+    ok: boolean;
+    server?: any;
+    registeredTools?: string[];
+    error?: string;
+  }>;
+  mcpDisconnect: (id: string) => Promise<{ ok: boolean }>;
+  mcpDelete: (id: string) => Promise<{ ok: boolean }>;
+  onJobsUpdated: (callback: (payload: any) => void) => () => void;
   clearSession: () => Promise<{ ok: boolean }>;
   getPrivacyStatus: () => Promise<PrivacyStatusPayload>;
   setPrivacyEnabled: (enabled: boolean) => Promise<PrivacyStatusPayload>;
@@ -191,6 +220,20 @@ const api: AssistantAPI = {
   actionsApproveExecute: (id) => ipcRenderer.invoke('actions:approve-execute', id),
   actionsReject: (id) => ipcRenderer.invoke('actions:reject', id),
   webResearch: (payload) => ipcRenderer.invoke('web:research', payload),
+  runAgentTask: (payload) => ipcRenderer.invoke('agent:run', payload),
+  listBackgroundJobs: () => ipcRenderer.invoke('jobs:list'),
+  setCrmDealCard: (input) => ipcRenderer.invoke('crm:set-deal-card', input),
+  mcpList: () => ipcRenderer.invoke('mcp:list'),
+  mcpConnect: (input) => ipcRenderer.invoke('mcp:connect', input),
+  mcpDisconnect: (id) => ipcRenderer.invoke('mcp:disconnect', id),
+  mcpDelete: (id) => ipcRenderer.invoke('mcp:delete', id),
+  onJobsUpdated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: any) => {
+      callback(payload);
+    };
+    ipcRenderer.on('jobs:updated', listener);
+    return () => ipcRenderer.removeListener('jobs:updated', listener);
+  },
   clearSession: () => ipcRenderer.invoke('clear-session'),
   getPrivacyStatus: () => ipcRenderer.invoke('privacy:get-status'),
   setPrivacyEnabled: (enabled) => ipcRenderer.invoke('privacy:set-enabled', enabled),

@@ -327,6 +327,26 @@
     border-radius:8px; padding:7px 9px; font-size:11px; color:rgba(255,255,255,.88);
     display:flex; flex-direction:column; gap:5px;
   }
+  /* AGENT PANEL (R3) */
+  #agentPanel {
+    display:none; padding:8px 10px; gap:7px;
+    flex:1; min-height:0; overflow:hidden; flex-direction:column;
+  }
+  #agentScroll {
+    flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding-right:3px;
+  }
+  #agentScroll::-webkit-scrollbar { width:5px; }
+  #agentScroll::-webkit-scrollbar-thumb { background:rgba(79,158,255,.45); border-radius:4px; }
+  .job-pill {
+    display:none; font-size:9.5px; font-weight:600; padding:2px 6px; border-radius:999px;
+    border:1px solid rgba(79,158,255,.4); background:rgba(79,158,255,.15); color:#7ec8ff;
+    cursor:pointer; -webkit-app-region:no-drag; white-space:nowrap;
+  }
+  .job-pill.ready { border-color:rgba(62,207,142,.45); background:rgba(62,207,142,.15); color:#7ef0be; }
+  .tool-badge {
+    display:inline-block; font-size:9.5px; font-family:monospace; padding:1px 5px;
+    border-radius:4px; background:rgba(79,158,255,.16); color:#7ec8ff; margin:1px 3px 1px 0;
+  }
   #typeInput {
     font-family:'Segoe UI',sans-serif; font-size:12px;
     background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1);
@@ -408,6 +428,7 @@
       </div>
     </div>
     <div class="tb-btns">
+      <button class="job-pill" id="jobPill" onclick="setMode('agent')" title="View background agent tasks"></button>
       <button class="ib" id="setupToggleBtn" onclick="toggleSetupPanel()" title="Show/hide API key, model & context">⚙</button>
       <button class="privacy-pill" id="privacyBtn" onclick="togglePrivacy()" title="Toggle screen-share privacy (Ctrl+Shift+P)">🛡 Private</button>
       <button class="ib" onclick="window.assistantAPI.resize(48)" title="Minimize">—</button>
@@ -450,6 +471,7 @@
     <button class="tab active" id="tabVoice"   onclick="setMode('voice')">🎙 Voice</button>
     <button class="tab"        id="tabLive"    onclick="setMode('live')">🎧 Live</button>
     <button class="tab"        id="tabType"    onclick="setMode('type')">⌨ Type</button>
+    <button class="tab"        id="tabAgent"   onclick="setMode('agent')">🤖 Agent</button>
     <button class="tab"        id="tabHistory" onclick="setMode('history')">🗂 Hist</button>
     <button class="tab"        id="tabBrain"   onclick="setMode('brain')">🧠 Brain</button>
   </div>
@@ -533,10 +555,40 @@
       <button class="sub-tab active" id="subKb"      onclick="setBrainTab('kb')">KB & Cards</button>
       <button class="sub-tab"        id="subMem"     onclick="setBrainTab('mem')">Memory</button>
       <button class="sub-tab"        id="subWeb"     onclick="setBrainTab('web')">Web</button>
+      <button class="sub-tab"        id="subMcp"     onclick="setBrainTab('mcp')">🔌 MCP</button>
       <button class="sub-tab"        id="subActions" onclick="setBrainTab('actions')">Approve</button>
     </div>
     <div id="brainStatus" style="font-size:10px;color:rgba(255,255,255,.45);">Grounded local knowledge, personal memory, web research & action approvals.</div>
     <div id="brainScroll"></div>
+  </div>
+
+  <!-- AGENT PANEL (R3: JARVIS Tool-Calling + Background Jobs + Deal Card) -->
+  <div id="agentPanel">
+    <textarea class="brain-textarea" id="agentInput" placeholder="Ask JARVIS to research a URL, search KB, remember facts, or draft an email/invite..."></textarea>
+    <div class="brain-row" style="justify-content:space-between;">
+      <label class="auto-toggle"><input type="checkbox" id="ttsToggle"/> 🔊 Speak Reply</label>
+      <div style="display:flex;gap:5px;">
+        <button type="button" class="copilot-copy" onclick="toggleDealCardForm()">💼 Deal Card</button>
+        <button type="button" class="btn btn-ans" style="flex:0 0 auto;padding:5px 12px;" onclick="submitAgentTask()">▶ Run</button>
+      </div>
+    </div>
+    <div id="dealCardForm" class="brain-card" style="display:none;">
+      <div class="copilot-sec-title">Pre-Call CRM Deal Card (~150 tokens)</div>
+      <div class="brain-row">
+        <input class="brain-input" id="crmCompany" placeholder="Company"/>
+        <input class="brain-input" id="crmContact" placeholder="Contact"/>
+      </div>
+      <div class="brain-row">
+        <input class="brain-input" id="crmStage" placeholder="Stage (e.g. Discovery)"/>
+        <input class="brain-input" id="crmBudget" placeholder="Budget"/>
+      </div>
+      <input class="brain-input" id="crmPain" placeholder="Pain points / notes"/>
+      <button type="button" class="copilot-copy" onclick="saveDealCard()">Save Deal Card for Live Call</button>
+    </div>
+    <div id="agentStatus" style="font-size:10px;color:rgba(255,255,255,.45);">Runs asynchronously in the background without blocking live calls.</div>
+    <div id="agentScroll">
+      <div class="tx-empty">No agent tasks yet. Try: "Search my KB for March packages and queue a follow-up email."</div>
+    </div>
   </div>
 
   <!-- ANSWERS -->
@@ -616,15 +668,18 @@ function setMode(m) {
   const isLive = m === 'live';
   const isHistory = m === 'history';
   const isBrain = m === 'brain';
+  const isAgent = m === 'agent';
   document.getElementById('voicePanel').style.display   = m==='voice' ? 'flex' : 'none';
   document.getElementById('livePanel').style.display    = isLive      ? 'flex' : 'none';
   document.getElementById('typePanel').style.display    = m==='type'  ? 'flex' : 'none';
+  document.getElementById('agentPanel').style.display   = isAgent     ? 'flex' : 'none';
   document.getElementById('historyPanel').style.display = isHistory   ? 'flex' : 'none';
   document.getElementById('brainPanel').style.display   = isBrain     ? 'flex' : 'none';
-  document.getElementById('answerFeed').style.display   = (isLive || isHistory || isBrain) ? 'none' : 'flex';
+  document.getElementById('answerFeed').style.display   = (isLive || isHistory || isBrain || isAgent) ? 'none' : 'flex';
   document.getElementById('tabVoice').classList.toggle('active',   m==='voice');
   document.getElementById('tabLive').classList.toggle('active',    isLive);
   document.getElementById('tabType').classList.toggle('active',    m==='type');
+  document.getElementById('tabAgent').classList.toggle('active',   isAgent);
   document.getElementById('tabHistory').classList.toggle('active', isHistory);
   document.getElementById('tabBrain').classList.toggle('active',   isBrain);
   if (isHistory) {
@@ -632,6 +687,9 @@ function setMode(m) {
   }
   if (isBrain) {
     setBrainTab(activeBrainTab);
+  }
+  if (isAgent) {
+    refreshAgentJobs();
   }
 }
 
@@ -710,6 +768,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialize privacy badge & subscribe to hotkey updates
   api.getPrivacyStatus().then(renderPrivacyStatus).catch(err => console.error('Privacy status error:', err));
   api.onPrivacyChanged(renderPrivacyStatus);
+  api.onJobsUpdated(handleJobsUpdated);
+  api.listBackgroundJobs().then(handleJobsUpdated).catch(() => {});
 
   // Initialize main process session configs
   api.updateSession({
@@ -1696,11 +1756,13 @@ function setBrainTab(tab) {
   document.getElementById('subKb').classList.toggle('active', tab === 'kb');
   document.getElementById('subMem').classList.toggle('active', tab === 'mem');
   document.getElementById('subWeb').classList.toggle('active', tab === 'web');
+  document.getElementById('subMcp').classList.toggle('active', tab === 'mcp');
   document.getElementById('subActions').classList.toggle('active', tab === 'actions');
 
   if (tab === 'kb') renderKbTab();
   else if (tab === 'mem') renderMemoryTab();
   else if (tab === 'web') renderWebTab();
+  else if (tab === 'mcp') renderMcpTab();
   else renderActionsTab();
 }
 
@@ -1938,6 +2000,194 @@ async function rejectAction(id) {
   await api.actionsReject(id);
   setBrainStatus('Rejected action.');
   renderActionsTab();
+}
+
+async function renderMcpTab() {
+  const scroll = document.getElementById('brainScroll');
+  const res = await api.mcpList();
+  const servers = res.servers || [];
+  const totalTools = (res.registeredTools || []).length;
+
+  scroll.innerHTML = `
+    <div class="brain-card">
+      <div class="copilot-sec-title">Connect Any MCP Server (Jira, Teams, Slack, CRM, Custom)</div>
+      <input class="brain-input" id="mcpName" placeholder="Name (e.g. Jira, Slack, Teams, HubSpot)"/>
+      <input class="brain-input" id="mcpUrl" placeholder="MCP URL (https://... or http://localhost:3001/mcp)"/>
+      <input class="brain-input" type="password" id="mcpAuth" placeholder="Bearer token or Auth header (optional)"/>
+      <button type="button" class="btn btn-ans" id="mcpConnectBtn" style="padding:5px 8px;" onclick="connectMcpServer()">🔌 Connect & Sync Tools</button>
+    </div>
+    ${servers.map(s => `
+      <div class="brain-card">
+        <div class="brain-row" style="justify-content:space-between;">
+          <strong>🔌 ${esc(s.name)}</strong>
+          <span class="hist-meta">${s.enabled ? 'CONNECTED' : 'DISCONNECTED'} • ${(s.tools || []).length} tools</span>
+        </div>
+        <div style="font-size:10px;color:rgba(255,255,255,.5);word-break:break-all;">${esc(s.url)}</div>
+        ${s.lastError ? `<div style="font-size:10px;color:#f87171;">⚠ ${esc(s.lastError)}</div>` : ''}
+        <div>${(s.tools || []).map(t => `<span class="tool-badge" title="${esc(t.description)}">${esc(t.name)}</span>`).join('')}</div>
+        <div class="brain-row">
+          ${s.enabled
+            ? `<button type="button" class="copilot-copy" onclick="disconnectMcp('${esc(s.id)}')">Disconnect</button>`
+            : `<button type="button" class="copilot-copy" onclick="reconnectMcp('${esc(s.name)}','${esc(s.url)}')">Reconnect</button>`}
+          <button type="button" class="copilot-copy" style="color:#f87171;border-color:rgba(248,113,113,.35);" onclick="deleteMcp('${esc(s.id)}')">Delete</button>
+        </div>
+      </div>`).join('')}`;
+  setBrainStatus(`${servers.length} MCP server(s) • ${totalTools} total tools available to 🤖 Agent.`);
+}
+
+async function connectMcpServer() {
+  const name = document.getElementById('mcpName').value.trim();
+  const url = document.getElementById('mcpUrl').value.trim();
+  const authHeader = document.getElementById('mcpAuth').value.trim();
+  const btn = document.getElementById('mcpConnectBtn');
+  if (!url) return setBrainStatus('⚠ Enter an MCP server URL first.');
+
+  btn.disabled = true;
+  setBrainStatus('⏳ Connecting & discovering MCP tools…');
+  try {
+    const res = await api.mcpConnect({ name, url, authHeader });
+    if (!res.ok) {
+      setBrainStatus('⚠ ' + (res.error || 'Connection failed.'));
+      return;
+    }
+    setBrainStatus(`✅ Connected "${res.server.name}" (${(res.server.tools || []).length} tools synced).`);
+    renderMcpTab();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function reconnectMcp(name, url) {
+  setBrainStatus(`⏳ Reconnecting "${name}"…`);
+  const res = await api.mcpConnect({ name, url });
+  setBrainStatus(res.ok ? `✅ Reconnected "${name}".` : '⚠ ' + (res.error || 'Failed.'));
+  renderMcpTab();
+}
+
+async function disconnectMcp(id) {
+  await api.mcpDisconnect(id);
+  setBrainStatus('Disconnected MCP server and removed its tools.');
+  renderMcpTab();
+}
+
+async function deleteMcp(id) {
+  await api.mcpDelete(id);
+  setBrainStatus('Deleted MCP server.');
+  renderMcpTab();
+}
+
+// ── R3 JARVIS AGENT, ASYNC BACKGROUND JOBS & VOICE OUT ──
+let lastSpokenJobId = '';
+
+function speakTextIfEnabled(text, jobId) {
+  const tts = document.getElementById('ttsToggle');
+  if (!tts || !tts.checked || !text || !('speechSynthesis' in window)) return;
+  if (jobId && lastSpokenJobId === jobId) return;
+  lastSpokenJobId = jobId || '';
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text.slice(0, 500));
+  utter.rate = 1.05;
+  window.speechSynthesis.speak(utter);
+}
+
+function toggleDealCardForm() {
+  const el = document.getElementById('dealCardForm');
+  if (el) el.style.display = el.style.display === 'none' ? 'flex' : 'none';
+}
+
+async function saveDealCard() {
+  const res = await api.setCrmDealCard({
+    company: document.getElementById('crmCompany').value.trim(),
+    contact: document.getElementById('crmContact').value.trim(),
+    stage: document.getElementById('crmStage').value.trim(),
+    budget: document.getElementById('crmBudget').value.trim(),
+    painPoints: document.getElementById('crmPain').value.trim(),
+  });
+  const st = document.getElementById('agentStatus');
+  if (st) st.textContent = res.dealCard ? '✅ Deal Card compressed & active for Live Call.' : 'Deal Card cleared.';
+  toggleDealCardForm();
+}
+
+async function submitAgentTask() {
+  const input = document.getElementById('agentInput');
+  const prompt = input.value.trim();
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const model = document.getElementById('modelSelect').value;
+  const st = document.getElementById('agentStatus');
+
+  if (!apiKey) { if (st) st.textContent = '⚠ Paste your Groq API key first.'; return; }
+  if (!prompt) return;
+
+  input.value = '';
+  const res = await api.runAgentTask({ apiKey, prompt, model });
+  if (!res.ok) {
+    if (st) st.textContent = '⚠ ' + (res.error || 'Failed to queue task.');
+    return;
+  }
+  if (st) st.textContent = '⏳ Running in background — you can switch tabs or continue your call.';
+  refreshAgentJobs();
+}
+
+async function refreshAgentJobs() {
+  const payload = await api.listBackgroundJobs();
+  handleJobsUpdated(payload);
+}
+
+function handleJobsUpdated(payload) {
+  if (!payload) return;
+  const { jobs = [], activeSessionId = '', summary } = payload;
+
+  // Update quiet title-bar pill
+  const pill = document.getElementById('jobPill');
+  if (pill && summary) {
+    if (summary.running > 0) {
+      pill.style.display = 'inline-block';
+      pill.classList.remove('ready');
+      pill.textContent = `⚙ ${summary.running}`;
+    } else if (summary.readyInActiveSession > 0) {
+      pill.style.display = 'inline-block';
+      pill.classList.add('ready');
+      pill.textContent = `✅ ${summary.readyInActiveSession}`;
+    } else {
+      pill.style.display = 'none';
+    }
+  }
+
+  const scroll = document.getElementById('agentScroll');
+  if (!scroll) return;
+  if (!jobs.length) {
+    scroll.innerHTML = '<div class="tx-empty">No agent tasks yet. Try: "Search my KB for March packages and queue a follow-up email."</div>';
+    return;
+  }
+
+  // Speak only if latest completed job belongs to the ACTIVE session
+  const newest = jobs[0];
+  if (newest && newest.status === 'completed' && newest.sessionId === activeSessionId && newest.result?.answer) {
+    speakTextIfEnabled(newest.result.answer, newest.id);
+  }
+
+  scroll.innerHTML = jobs.map((j) => {
+    const isOther = j.sessionId !== activeSessionId;
+    const sessionTag = isOther ? ' • [Prev Session]' : '';
+    const stepsHtml = (j.result?.steps || [])
+      .map((s) => `<span class="tool-badge">🔧 ${esc(s.tool)}</span>`)
+      .join('');
+    const bodyHtml = j.status === 'running'
+      ? '<div style="color:#7ec8ff;">⏳ Executing tools in background…</div>'
+      : j.status === 'failed'
+      ? `<div style="color:#f87171;">⚠ ${esc(j.error || 'Failed')}</div>`
+      : `<div style="white-space:pre-wrap;">${esc(j.result?.answer || '')}</div>`;
+
+    return `
+      <div class="brain-card">
+        <div class="brain-row" style="justify-content:space-between;">
+          <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(j.label)}</strong>
+          <span class="hist-meta">${esc(j.status)}${sessionTag}</span>
+        </div>
+        ${stepsHtml ? `<div>${stepsHtml}</div>` : ''}
+        ${bodyHtml}
+      </div>`;
+  }).join('');
 }
 
 setMode('voice');

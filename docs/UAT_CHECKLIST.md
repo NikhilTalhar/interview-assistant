@@ -203,9 +203,33 @@ $s.Speak("We are four friends travelling together. Can you include rafting and a
 
 ---
 
+## O. R3 — Agentic JARVIS, Background Jobs, Deal Card & Voice Out (`🤖 Agent`)
+
+| ID | Screen Element / Flow | Expected Result | Status | Notes |
+|---|---|---|---|---|
+| O1 | Multi-tool command (`▶ Run`) | Chains tools (e.g. `search_kb` → `propose_email_draft`) and displays `🔧` tool badges + final answer | `[ ]` | |
+| O2 | Non-blocking background execution | Switch to `🎧 Live` while job is `running` → title bar shows `⚙ 1` → finishes quietly as `✅ 1` without blocking call | `[ ]` | |
+| O3 | Session isolation (`[Prev Session]`) | Clear/start a new call while an older job finished → old job stays tagged `[Prev Session]` and does NOT inject into new call | `[ ]` | |
+| O4 | **`🔊 Speak Reply`** toggle | Speaks completed Agent answer aloud via local speech synthesis; does NOT speak during Live Call | `[ ]` | |
+| O5 | **`💼 Deal Card`** form | Saves compact ~150-token CRM summary injected into Live Call without bloating prompts | `[ ]` | |
+
+---
+
+## P. R3.3 — Agnostic MCP Connector (`🧠 Brain → 🔌 MCP`)
+
+| ID | Screen Element / Flow | Expected Result | Status | Notes |
+|---|---|---|---|---|
+| P1 | Connect any HTTP MCP URL (Jira, Teams, Slack, CRM, Custom) | Performs `initialize` + `tools/list`, lists discovered tool badges, and registers them into `🤖 Agent` | `[ ]` | |
+| P2 | Auth header masking | Saved bearer token is masked (`••••••••`) in UI and never leaked | `[ ]` | |
+| P3 | Disconnect / Reconnect / Delete | Disconnect unregisters tools from `Agent`; Delete removes server from disk | `[ ]` | |
+| P4 | End-to-end Agent + MCP call | Ask `🤖 Agent` to query connected MCP tool → invokes `mcp_<name>__<tool>` and returns answer | `[ ]` | |
+
+---
+
 ## Change Log
 
 | Date | Version | Changes Added to UAT |
 |---|---|---|
+| 2027-01-02 | `v5.1.0` (R3.1–R3.3) | Added Sections O–P covering Agentic `ToolRegistry` + ReAct loop, session-scoped `BackgroundJobQueue`, title-bar job pill, Pre-Call CRM Deal Card, optional TTS voice reply, and Agnostic HTTP MCP Connector (`🔌 MCP`). |
 | 2026-12-30 | `v5.0.0` (R2) | Added sections J–N covering Knowledge Base & Battlecards (RAG), Personal Memory & Profile, Adaptive VAD, 3-Tier Approval Gate + `.ics`/Email actions, and Fact-Grounded Web Research. |
 | 2026-12-30 | `v4.0.0` (R1) | Initial comprehensive UAT checklist covering S1–S5 (Privacy, IPC hardening, Dual Audio, Rate Limiter, TurnDetector, Live Copilot, Discovery Checklist, Wrap-Up & Email Draft, Local History). |

@@ -1,5 +1,6 @@
 import fetch from 'node-fetch';
 import { Message } from '../core/InterviewSession';
+import type { OpenAIToolSpec } from '../core/ToolRegistry';
 
 const NON_CHAT_MODEL_RE = /(whisper|orpheus|tts|playai|guard|embed|rerank|moderation|prompt-guard|safeguard)/i;
 
@@ -78,6 +79,58 @@ export class LLMService {
     options: { model?: string; temperature?: number; maxTokens?: number; jsonMode?: boolean } = {}
   ): Promise<string> {
     return this.requestChat(apiKey, messages, options);
+  }
+
+  /**
+   * Single-turn chat completion with native OpenAI/Groq tool-calling support (R3.1).
+   */
+  public async chatWithTools(
+    apiKey: string,
+    messages: Array<Record<string, any>>,
+    tools: OpenAIToolSpec[],
+    options: { model?: string; temperature?: number; maxTokens?: number } = {}
+  ): Promise<{
+    content: string | null;
+    toolCalls: Array<{ id: string; name: string; arguments: string }>;
+  }> {
+    if (!apiKey) {
+      throw new Error('Groq API Key is not set.');
+    }
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: options.model || 'llama-3.3-70b-versatile',
+        messages,
+        tools: tools.length ? tools : undefined,
+        tool_choice: tools.length ? 'auto' : undefined,
+        temperature: options.temperature ?? 0.3,
+        max_tokens: options.maxTokens ?? 1000,
+      }),
+    });
+
+    const data: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `API Error: ${res.statusText} (${res.status})`);
+    }
+
+    const msg = data?.choices?.[0]?.message || {};
+    const toolCalls = Array.isArray(msg.tool_calls)
+      ? msg.tool_calls.map((tc: any) => ({
+          id: String(tc.id || ''),
+          name: String(tc.function?.name || ''),
+          arguments: String(tc.function?.arguments || '{}'),
+        }))
+      : [];
+
+    return {
+      content: typeof msg.content === 'string' ? msg.content : null,
+      toolCalls,
+    };
   }
 
   /**
