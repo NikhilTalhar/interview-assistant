@@ -122,6 +122,32 @@ export interface AssistantAPI {
   getSession: (id: string) => Promise<{ ok: boolean; session: SavedSessionPayload | null }>;
   deleteSession: (id: string) => Promise<{ ok: boolean }>;
   exportSessionMarkdown: (id: string) => Promise<{ ok: boolean; markdown?: string; error?: string }>;
+  kbAddDoc: (input: { title: string; source?: string; content: string; tags?: string[] }) => Promise<{ ok: boolean; doc: any }>;
+  kbListDocs: () => Promise<{ ok: boolean; docs: any[] }>;
+  kbDeleteDoc: (id: string) => Promise<{ ok: boolean }>;
+  kbImportFile: () => Promise<{ ok: boolean; canceled?: boolean; doc?: any }>;
+  kbAddBattlecard: (input: { trigger: string; response: string; proofPoint?: string }) => Promise<{ ok: boolean; battlecard: any }>;
+  kbListBattlecards: () => Promise<{ ok: boolean; battlecards: any[] }>;
+  kbDeleteBattlecard: (id: string) => Promise<{ ok: boolean }>;
+  memoryGetProfile: () => Promise<{ ok: boolean; profile: any }>;
+  memoryUpdateProfile: (updates: Record<string, string>) => Promise<{ ok: boolean; profile: any }>;
+  memoryAddFact: (input: { fact: string; category?: string }) => Promise<{ ok: boolean; fact: any }>;
+  memoryListFacts: (query?: string) => Promise<{ ok: boolean; facts: any[] }>;
+  memoryDeleteFact: (id: string) => Promise<{ ok: boolean }>;
+  actionsPropose: (input: { tier: 0 | 1 | 2; kind: string; title: string; preview: string; payload: Record<string, any> }) => Promise<{ ok: boolean; action: any }>;
+  actionsList: () => Promise<{ ok: boolean; actions: any[] }>;
+  actionsApproveExecute: (id: string) => Promise<{ ok: boolean; action?: any; error?: string }>;
+  actionsReject: (id: string) => Promise<{ ok: boolean; action?: any }>;
+  webResearch: (payload: { url: string; question: string; apiKey: string; model?: string }) => Promise<{
+    ok: boolean;
+    url?: string;
+    title?: string;
+    fetchedAt?: string;
+    snippets?: string[];
+    verified?: boolean;
+    answer?: string;
+    error?: string;
+  }>;
   clearSession: () => Promise<{ ok: boolean }>;
   getPrivacyStatus: () => Promise<PrivacyStatusPayload>;
   setPrivacyEnabled: (enabled: boolean) => Promise<PrivacyStatusPayload>;
@@ -148,6 +174,23 @@ const api: AssistantAPI = {
   getSession: (id) => ipcRenderer.invoke('sessions:get', id),
   deleteSession: (id) => ipcRenderer.invoke('sessions:delete', id),
   exportSessionMarkdown: (id) => ipcRenderer.invoke('sessions:export-markdown', id),
+  kbAddDoc: (input) => ipcRenderer.invoke('kb:add-doc', input),
+  kbListDocs: () => ipcRenderer.invoke('kb:list-docs'),
+  kbDeleteDoc: (id) => ipcRenderer.invoke('kb:delete-doc', id),
+  kbImportFile: () => ipcRenderer.invoke('kb:import-file'),
+  kbAddBattlecard: (input) => ipcRenderer.invoke('kb:add-battlecard', input),
+  kbListBattlecards: () => ipcRenderer.invoke('kb:list-battlecards'),
+  kbDeleteBattlecard: (id) => ipcRenderer.invoke('kb:delete-battlecard', id),
+  memoryGetProfile: () => ipcRenderer.invoke('memory:get-profile'),
+  memoryUpdateProfile: (updates) => ipcRenderer.invoke('memory:update-profile', updates),
+  memoryAddFact: (input) => ipcRenderer.invoke('memory:add-fact', input),
+  memoryListFacts: (query) => ipcRenderer.invoke('memory:list-facts', query),
+  memoryDeleteFact: (id) => ipcRenderer.invoke('memory:delete-fact', id),
+  actionsPropose: (input) => ipcRenderer.invoke('actions:propose', input),
+  actionsList: () => ipcRenderer.invoke('actions:list'),
+  actionsApproveExecute: (id) => ipcRenderer.invoke('actions:approve-execute', id),
+  actionsReject: (id) => ipcRenderer.invoke('actions:reject', id),
+  webResearch: (payload) => ipcRenderer.invoke('web:research', payload),
   clearSession: () => ipcRenderer.invoke('clear-session'),
   getPrivacyStatus: () => ipcRenderer.invoke('privacy:get-status'),
   setPrivacyEnabled: (enabled) => ipcRenderer.invoke('privacy:set-enabled', enabled),

@@ -177,9 +177,12 @@ app.whenReady().then(async () => {
   await requestMicPermission();
   createOverlay();
 
-  // Initialize the primary App Controller with persistent local session storage
-  const sessionsFilePath = path.join(app.getPath('userData'), 'sessions.json');
-  new InterviewController({ sessionsFilePath });
+  // Initialize the primary App Controller with persistent local storage under userData
+  const dataDir = app.getPath('userData');
+  new InterviewController({
+    dataDir,
+    sessionsFilePath: path.join(dataDir, 'sessions.json'),
+  });
 });
 
 app.on('will-quit',         () => globalShortcut.unregisterAll());

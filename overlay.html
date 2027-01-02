@@ -298,6 +298,35 @@
     border-radius:9px; padding:9px 10px; display:flex; flex-direction:column; gap:7px;
     font-size:11.5px; line-height:1.45; color:rgba(255,255,255,.9);
   }
+  /* BRAIN PANEL (R2) */
+  #brainPanel {
+    display:none; padding:8px 10px; gap:7px;
+    flex:1; min-height:0; overflow:hidden; flex-direction:column;
+  }
+  .sub-tabs { display:flex; gap:4px; flex-shrink:0; }
+  .sub-tab {
+    flex:1; font-size:10px; font-weight:600; padding:5px 4px; border-radius:6px;
+    border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.04);
+    color:rgba(255,255,255,.5); cursor:pointer; font-family:'Segoe UI',sans-serif;
+  }
+  .sub-tab.active { background:rgba(79,158,255,.2); border-color:rgba(79,158,255,.45); color:#7ec8ff; }
+  #brainScroll {
+    flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:7px; padding-right:3px;
+  }
+  #brainScroll::-webkit-scrollbar { width:5px; }
+  #brainScroll::-webkit-scrollbar-thumb { background:rgba(79,158,255,.45); border-radius:4px; }
+  .brain-input, .brain-textarea {
+    font-family:'Segoe UI',sans-serif; font-size:11px;
+    background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.12);
+    color:#fff; padding:5px 8px; border-radius:6px; outline:none; width:100%;
+  }
+  .brain-textarea { min-height:54px; resize:vertical; }
+  .brain-row { display:flex; gap:5px; align-items:center; }
+  .brain-card {
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.09);
+    border-radius:8px; padding:7px 9px; font-size:11px; color:rgba(255,255,255,.88);
+    display:flex; flex-direction:column; gap:5px;
+  }
   #typeInput {
     font-family:'Segoe UI',sans-serif; font-size:12px;
     background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.1);
@@ -421,7 +450,8 @@
     <button class="tab active" id="tabVoice"   onclick="setMode('voice')">🎙 Voice</button>
     <button class="tab"        id="tabLive"    onclick="setMode('live')">🎧 Live</button>
     <button class="tab"        id="tabType"    onclick="setMode('type')">⌨ Type</button>
-    <button class="tab"        id="tabHistory" onclick="setMode('history')">🗂 History</button>
+    <button class="tab"        id="tabHistory" onclick="setMode('history')">🗂 Hist</button>
+    <button class="tab"        id="tabBrain"   onclick="setMode('brain')">🧠 Brain</button>
   </div>
 
   <!-- VOICE PANEL -->
@@ -495,6 +525,18 @@
     <div id="historyScroll">
       <div class="tx-empty">No saved sessions yet. Use <b>✦ Wrap Up</b> after a Live call.</div>
     </div>
+  </div>
+
+  <!-- BRAIN PANEL (R2: Knowledge Base, Memory, Web Research, Approvals) -->
+  <div id="brainPanel">
+    <div class="sub-tabs">
+      <button class="sub-tab active" id="subKb"      onclick="setBrainTab('kb')">KB & Cards</button>
+      <button class="sub-tab"        id="subMem"     onclick="setBrainTab('mem')">Memory</button>
+      <button class="sub-tab"        id="subWeb"     onclick="setBrainTab('web')">Web</button>
+      <button class="sub-tab"        id="subActions" onclick="setBrainTab('actions')">Approve</button>
+    </div>
+    <div id="brainStatus" style="font-size:10px;color:rgba(255,255,255,.45);">Grounded local knowledge, personal memory, web research & action approvals.</div>
+    <div id="brainScroll"></div>
   </div>
 
   <!-- ANSWERS -->
@@ -573,17 +615,23 @@ function toggleSetupPanel(forceCollapsed) {
 function setMode(m) {
   const isLive = m === 'live';
   const isHistory = m === 'history';
+  const isBrain = m === 'brain';
   document.getElementById('voicePanel').style.display   = m==='voice' ? 'flex' : 'none';
   document.getElementById('livePanel').style.display    = isLive      ? 'flex' : 'none';
   document.getElementById('typePanel').style.display    = m==='type'  ? 'flex' : 'none';
   document.getElementById('historyPanel').style.display = isHistory   ? 'flex' : 'none';
-  document.getElementById('answerFeed').style.display   = (isLive || isHistory) ? 'none' : 'flex';
+  document.getElementById('brainPanel').style.display   = isBrain     ? 'flex' : 'none';
+  document.getElementById('answerFeed').style.display   = (isLive || isHistory || isBrain) ? 'none' : 'flex';
   document.getElementById('tabVoice').classList.toggle('active',   m==='voice');
   document.getElementById('tabLive').classList.toggle('active',    isLive);
   document.getElementById('tabType').classList.toggle('active',    m==='type');
   document.getElementById('tabHistory').classList.toggle('active', isHistory);
+  document.getElementById('tabBrain').classList.toggle('active',   isBrain);
   if (isHistory) {
     loadSessionHistory(document.getElementById('historySearch').value);
+  }
+  if (isBrain) {
+    setBrainTab(activeBrainTab);
   }
 }
 
@@ -946,7 +994,9 @@ function formatText(s) {
 }
 
 // ── LIVE CALL DUAL AUDIO CAPTURE (You = Mic, Other = System Loopback) ──
-const LIVE_SEGMENT_MS = 10000; // 10s keeps dual-audio safely within Groq Whisper 10 RPM limit
+const LIVE_SEGMENT_MS = 10000; // Max segment length (stays safe under Groq Whisper 10 RPM)
+const VAD_SILENCE_HANG_MS = 1400; // Close segment early on real speech pause
+const VAD_MIN_SPEECH_MS = 900;
 const SILENCE_RMS_THRESHOLD = 0.015;
 let liveAdviceTimer = null;
 let liveAdviceInFlight = false;
@@ -1064,6 +1114,9 @@ function startSegmentLoop(channel) {
   }
 
   channel.recorder = recorder;
+  channel.speechStartedAt = 0;
+  channel.lastVoiceAt = 0;
+  channel.noiseFloor = channel.noiseFloor ?? 0.004;
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) chunks.push(e.data);
   };
@@ -1151,7 +1204,25 @@ function attachAudioChannel(source, stream) {
         sum += v * v;
       }
       const rms = Math.sqrt(sum / data.length);
+      const now = Date.now();
       if (rms > channel.peakRms) channel.peakRms = rms;
+      const threshold = Math.max(SILENCE_RMS_THRESHOLD, (channel.noiseFloor || 0.004) * 2.4);
+      if (rms >= threshold) {
+        if (!channel.speechStartedAt) channel.speechStartedAt = now;
+        channel.lastVoiceAt = now;
+      } else if (!channel.speechStartedAt) {
+        channel.noiseFloor = (channel.noiseFloor || 0.004) * 0.95 + rms * 0.05;
+      } else if (
+        channel.recorder &&
+        channel.recorder.state === 'recording' &&
+        now - channel.lastVoiceAt >= VAD_SILENCE_HANG_MS &&
+        channel.lastVoiceAt - channel.speechStartedAt >= VAD_MIN_SPEECH_MS
+      ) {
+        // R2.3: close segment cleanly at real speech pause
+        if (channel.timer) clearTimeout(channel.timer);
+        channel.speechStartedAt = 0;
+        channel.recorder.stop();
+      }
     }
     channel.rafId = requestAnimationFrame(sampleRms);
   };
@@ -1542,9 +1613,12 @@ function renderSessionDetail(s) {
 
   const emailHtml = (w && w.followUpEmail && (w.followUpEmail.subject || w.followUpEmail.body))
     ? `<div class="copilot-highlight" style="border-left-color:#3ecf8e;background:rgba(62,207,142,.08);">
-         <div style="display:flex;justify-content:space-between;align-items:center;">
+         <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
            <span class="copilot-sec-title" style="color:#7ef0be;">📧 Follow-Up Email Draft</span>
-           <button type="button" class="copilot-copy" onclick="copyActiveEmail()">Copy Email</button>
+           <div style="display:flex;gap:4px;">
+             <button type="button" class="copilot-copy" onclick="proposeEmailAction()">Queue Draft</button>
+             <button type="button" class="copilot-copy" onclick="copyActiveEmail()">Copy Email</button>
+           </div>
          </div>
          <div style="font-weight:600;color:#fff;margin-top:2px;">Subject: ${esc(w.followUpEmail.subject)}</div>
          <div style="white-space:pre-wrap;margin-top:4px;font-size:11px;color:rgba(255,255,255,.88);">${esc(w.followUpEmail.body)}</div>
@@ -1567,6 +1641,7 @@ function renderSessionDetail(s) {
     <div style="display:flex;gap:6px;align-items:center;">
       <button type="button" class="copilot-copy" onclick="loadSessionHistory(document.getElementById('historySearch').value)">← Back</button>
       <button type="button" class="copilot-copy" onclick="copyActiveMarkdown('${esc(s.id)}')">Copy Markdown</button>
+      <button type="button" class="copilot-copy" onclick="proposeCalendarAction()">+ Calendar</button>
       <button type="button" class="copilot-copy" style="margin-left:auto;color:#f87171;border-color:rgba(248,113,113,.35);" onclick="deleteSavedSession('${esc(s.id)}')">Delete</button>
     </div>
     <div class="wrap-card">
@@ -1606,6 +1681,263 @@ async function deleteSavedSession(id) {
     activeHistorySession = null;
   }
   loadSessionHistory(document.getElementById('historySearch').value);
+}
+
+// ── R2 BRAIN TAB (KB & Battlecards, Memory, Web Research, Approval Gate) ──
+let activeBrainTab = 'kb';
+
+function setBrainStatus(msg) {
+  const el = document.getElementById('brainStatus');
+  if (el) el.textContent = msg;
+}
+
+function setBrainTab(tab) {
+  activeBrainTab = tab;
+  document.getElementById('subKb').classList.toggle('active', tab === 'kb');
+  document.getElementById('subMem').classList.toggle('active', tab === 'mem');
+  document.getElementById('subWeb').classList.toggle('active', tab === 'web');
+  document.getElementById('subActions').classList.toggle('active', tab === 'actions');
+
+  if (tab === 'kb') renderKbTab();
+  else if (tab === 'mem') renderMemoryTab();
+  else if (tab === 'web') renderWebTab();
+  else renderActionsTab();
+}
+
+async function renderKbTab() {
+  const scroll = document.getElementById('brainScroll');
+  const [docsRes, bcRes] = await Promise.all([api.kbListDocs(), api.kbListBattlecards()]);
+  const docs = docsRes.docs || [];
+  const cards = bcRes.battlecards || [];
+
+  scroll.innerHTML = `
+    <div class="brain-card">
+      <div class="copilot-sec-title">Knowledge Base (Products, Pricing, Resume)</div>
+      <div class="brain-row">
+        <button type="button" class="copilot-copy" onclick="importKbFile()">+ Import File (.txt/.md/.json/.csv)</button>
+      </div>
+      <input class="brain-input" id="kbTitle" placeholder="Doc title (e.g. Travel Packages)"/>
+      <textarea class="brain-textarea" id="kbContent" placeholder="Paste facts, pricing, packages, or policies..."></textarea>
+      <button type="button" class="btn btn-ans" style="padding:5px 8px;" onclick="saveKbDoc()">Save Doc</button>
+      ${docs.map(d => `<div class="brain-row" style="justify-content:space-between;background:rgba(255,255,255,.04);padding:4px 7px;border-radius:6px;">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📄 ${esc(d.title)}</span>
+        <button type="button" class="copilot-copy" onclick="removeKbDoc('${esc(d.id)}')">Del</button>
+      </div>`).join('')}
+    </div>
+    <div class="brain-card">
+      <div class="copilot-sec-title">Objection & Competitor Battlecards</div>
+      <input class="brain-input" id="bcTrigger" placeholder="Trigger phrase (e.g. too expensive)"/>
+      <textarea class="brain-textarea" id="bcResponse" placeholder="Best rebuttal / talking point..."></textarea>
+      <input class="brain-input" id="bcProof" placeholder="Proof point / case study (optional)"/>
+      <button type="button" class="btn btn-ans" style="padding:5px 8px;" onclick="saveBattlecard()">Add Battlecard</button>
+      ${cards.map(b => `<div style="background:rgba(255,255,255,.04);padding:5px 7px;border-radius:6px;">
+        <div class="brain-row" style="justify-content:space-between;">
+          <strong style="color:#fcd34d;">⚡ ${esc(b.trigger)}</strong>
+          <button type="button" class="copilot-copy" onclick="removeBattlecard('${esc(b.id)}')">Del</button>
+        </div>
+        <div style="font-size:10.5px;margin-top:2px;">${esc(b.response)}</div>
+      </div>`).join('')}
+    </div>`;
+  setBrainStatus(`${docs.length} docs • ${cards.length} battlecards (auto-used in Live Call & Wrap-Up).`);
+}
+
+async function importKbFile() {
+  const res = await api.kbImportFile();
+  if (res.ok) {
+    setBrainStatus(`✅ Imported ${res.doc.title}`);
+    renderKbTab();
+  }
+}
+
+async function saveKbDoc() {
+  const title = document.getElementById('kbTitle').value.trim();
+  const content = document.getElementById('kbContent').value.trim();
+  if (!title || !content) return setBrainStatus('⚠ Enter both title and content.');
+  await api.kbAddDoc({ title, content });
+  setBrainStatus(`✅ Saved "${title}"`);
+  renderKbTab();
+}
+
+async function removeKbDoc(id) {
+  await api.kbDeleteDoc(id);
+  renderKbTab();
+}
+
+async function saveBattlecard() {
+  const trigger = document.getElementById('bcTrigger').value.trim();
+  const response = document.getElementById('bcResponse').value.trim();
+  const proofPoint = document.getElementById('bcProof').value.trim();
+  if (!trigger || !response) return setBrainStatus('⚠ Enter trigger and response.');
+  await api.kbAddBattlecard({ trigger, response, proofPoint });
+  renderKbTab();
+}
+
+async function removeBattlecard(id) {
+  await api.kbDeleteBattlecard(id);
+  renderKbTab();
+}
+
+async function renderMemoryTab() {
+  const scroll = document.getElementById('brainScroll');
+  const [profRes, factsRes] = await Promise.all([api.memoryGetProfile(), api.memoryListFacts()]);
+  const p = profRes.profile || {};
+  const facts = factsRes.facts || [];
+
+  scroll.innerHTML = `
+    <div class="brain-card">
+      <div class="copilot-sec-title">Your Profile (Personalization)</div>
+      <input class="brain-input" id="memName" value="${esc(p.name || '')}" placeholder="Your name"/>
+      <input class="brain-input" id="memRole" value="${esc(p.role || '')}" placeholder="Your role (e.g. Sales Lead)"/>
+      <input class="brain-input" id="memCompany" value="${esc(p.company || '')}" placeholder="Company"/>
+      <input class="brain-input" id="memTone" value="${esc(p.writingTone || '')}" placeholder="Writing tone (e.g. warm, crisp)"/>
+      <button type="button" class="btn btn-ans" style="padding:5px 8px;" onclick="saveMemoryProfile()">Save Profile</button>
+    </div>
+    <div class="brain-card">
+      <div class="copilot-sec-title">Remembered Facts</div>
+      <div class="brain-row">
+        <input class="brain-input" id="memFactInput" placeholder="e.g. We give 10% discount for 4+ people"/>
+        <button type="button" class="copilot-copy" onclick="addMemoryFact()">Add</button>
+      </div>
+      ${facts.map(f => `<div class="brain-row" style="justify-content:space-between;background:rgba(255,255,255,.04);padding:4px 7px;border-radius:6px;">
+        <span>${esc(f.fact)}</span>
+        <button type="button" class="copilot-copy" onclick="removeMemoryFact('${esc(f.id)}')">Del</button>
+      </div>`).join('')}
+    </div>`;
+  setBrainStatus(`${facts.length} personal facts stored locally.`);
+}
+
+async function saveMemoryProfile() {
+  await api.memoryUpdateProfile({
+    name: document.getElementById('memName').value.trim(),
+    role: document.getElementById('memRole').value.trim(),
+    company: document.getElementById('memCompany').value.trim(),
+    writingTone: document.getElementById('memTone').value.trim(),
+  });
+  setBrainStatus('✅ Profile saved — applied to live calls & email drafts.');
+}
+
+async function addMemoryFact() {
+  const input = document.getElementById('memFactInput');
+  const fact = input.value.trim();
+  if (!fact) return;
+  await api.memoryAddFact({ fact, category: 'preference' });
+  renderMemoryTab();
+}
+
+async function removeMemoryFact(id) {
+  await api.memoryDeleteFact(id);
+  renderMemoryTab();
+}
+
+function renderWebTab() {
+  const scroll = document.getElementById('brainScroll');
+  scroll.innerHTML = `
+    <div class="brain-card">
+      <div class="copilot-sec-title">Fact-Grounded Web Research</div>
+      <input class="brain-input" id="webUrl" placeholder="https://example.com/pricing"/>
+      <input class="brain-input" id="webQuestion" placeholder="What fact do you want to verify?"/>
+      <button type="button" class="btn btn-ans" id="webRunBtn" style="padding:5px 8px;" onclick="runWebResearch()">🔍 Crawl & Verify</button>
+      <div id="webResult" style="font-size:11px;white-space:pre-wrap;color:rgba(255,255,255,.88);"></div>
+    </div>`;
+  setBrainStatus('Crawls public HTTP/HTTPS pages safely & answers strictly from page facts.');
+}
+
+async function runWebResearch() {
+  const url = document.getElementById('webUrl').value.trim();
+  const question = document.getElementById('webQuestion').value.trim();
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const model = document.getElementById('modelSelect').value;
+  const out = document.getElementById('webResult');
+  const btn = document.getElementById('webRunBtn');
+  if (!url) return setBrainStatus('⚠ Enter a URL first.');
+
+  btn.disabled = true;
+  out.textContent = '⏳ Crawling and verifying facts…';
+  try {
+    const res = await api.webResearch({ url, question, apiKey, model });
+    if (!res.ok) {
+      out.textContent = '⚠ ' + (res.error || 'Failed.');
+      return;
+    }
+    const quotes = (res.snippets || []).map(s => `• "${s}"`).join('\n');
+    out.textContent = `${res.answer || 'No summary generated.'}\n\nSource: ${res.title} (${res.url})\nFetched: ${res.fetchedAt}\n${quotes ? '\nExact Snippets:\n' + quotes : ''}`;
+    setBrainStatus(res.verified ? '✅ Facts found & cited.' : '⚠ Could not verify specific facts.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function proposeEmailAction() {
+  const e = activeHistorySession?.wrapUp?.followUpEmail;
+  if (!e) return;
+  await api.actionsPropose({
+    tier: 2,
+    kind: 'open_email_draft',
+    title: `Open Email Draft: ${e.subject}`,
+    preview: e.body.slice(0, 180),
+    payload: { to: '', subject: e.subject, body: e.body },
+  });
+  setMode('brain');
+  setBrainTab('actions');
+  setBrainStatus('⚠ Queued for your explicit approval before opening email client.');
+}
+
+async function proposeCalendarAction() {
+  if (!activeHistorySession) return;
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  tomorrow.setMinutes(0, 0, 0);
+  await api.actionsPropose({
+    tier: 1,
+    kind: 'export_calendar_ics',
+    title: `Schedule Follow-Up: ${activeHistorySession.title}`,
+    preview: `Creates a 30-min .ics invite for ${tomorrow.toLocaleString()}`,
+    payload: {
+      title: `Follow-Up: ${activeHistorySession.title}`,
+      description: activeHistorySession.wrapUp?.executiveSummary || '',
+      startIso: tomorrow.toISOString(),
+      durationMinutes: 30,
+    },
+  });
+  setMode('brain');
+  setBrainTab('actions');
+  setBrainStatus('⚠ Calendar invite queued for your approval.');
+}
+
+async function renderActionsTab() {
+  const scroll = document.getElementById('brainScroll');
+  const res = await api.actionsList();
+  const list = res.actions || [];
+  if (!list.length) {
+    scroll.innerHTML = '<div class="tx-empty">No pending actions. Queue an email draft or calendar invite from <b>History</b>.</div>';
+    setBrainStatus('Approval gate active — sensitive actions require your click.');
+    return;
+  }
+
+  scroll.innerHTML = list.map(a => `
+    <div class="brain-card">
+      <div class="brain-row" style="justify-content:space-between;">
+        <strong>${esc(a.title)}</strong>
+        <span class="hist-meta">T${a.tier} • ${esc(a.status)}</span>
+      </div>
+      <div style="font-size:10.5px;color:rgba(255,255,255,.65);">${esc(a.preview)}</div>
+      ${a.status === 'pending' ? `<div class="brain-row">
+        <button type="button" class="copilot-copy" style="color:#7ef0be;border-color:rgba(62,207,142,.4);" onclick="approveAction('${esc(a.id)}')">✓ Approve & Run</button>
+        <button type="button" class="copilot-copy" style="color:#f87171;border-color:rgba(248,113,113,.35);" onclick="rejectAction('${esc(a.id)}')">✕ Reject</button>
+      </div>` : ''}
+    </div>`).join('');
+  setBrainStatus(`${list.filter(a => a.status === 'pending').length} pending approval(s).`);
+}
+
+async function approveAction(id) {
+  const res = await api.actionsApproveExecute(id);
+  setBrainStatus(res.ok ? '✅ Action approved & executed.' : '⚠ ' + (res.error || 'Failed.'));
+  renderActionsTab();
+}
+
+async function rejectAction(id) {
+  await api.actionsReject(id);
+  setBrainStatus('Rejected action.');
+  renderActionsTab();
 }
 
 setMode('voice');
